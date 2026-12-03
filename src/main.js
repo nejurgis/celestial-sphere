@@ -5,6 +5,7 @@ import {
   computeAspectPlane, computeAspectPoint, eclipticPointToEquatorial, computeAllDirections, computeRegiomontanusHouses,
   computeBoundCrossings, computeRegiomontanusDirection, boundOf, planetMotion, computeYearView, SIGN_RULERS,
   hellenisticLots, zrSubperiods, keyDateEvents,
+  vimshottariStart, vimshottariPeriods, NAKSHATRAS, computeVedicKeyDates, vedicSunIngresses, computeNarayanaDasha, siderealChart,
   computeSkyRotationBasis, computeStarField, ZODIAC_SIGNS,
   siderealRotatedDate, horizonOf, altAzToXYZ, computeMoonInfo,
   formatEclipticDegree, NAIBOD_DEG_PER_YEAR, PLANETS, PATH_WINDOW_DAYS,
@@ -22,7 +23,7 @@ import {
   buildPlacidusConstruction, revealPlacidusCurvePartial, disposePlacidusConstruction, updatePlacidusConstruction,
 } from './scene.js';
 import { renderChart2D } from './chart2d.js';
-import { formatLocalInput, parseLocalInput, formatClockInTz, formatDateInTz, offsetLabel, isValidTz } from './timezone.js';
+import { formatLocalInput, parseLocalInput, formatClockInTz, formatDateInTz, offsetLabel, isValidTz, tzOffsetMs } from './timezone.js';
 import { initPlacePicker, fetchTimeZone } from './place-picker.js';
 import { updateTextSprite } from './labels.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -2014,7 +2015,7 @@ function refreshActiveConstructionAtRotation(fakeDate, liveState) {
 // milliseconds, but no reason to pay that on every input change.
 
 const TABLE_POINT_KEYS = [...PLANETS.map(p => p.key), ...ANGLE_KEYS];
-const PLANET_GLYPHS = { Sun: '☉', Moon: '☽', Mercury: '☿', Venus: '♀', Mars: '♂', Jupiter: '♃', Saturn: '♄', Fortune: '⊗' };
+const PLANET_GLYPHS = { Sun: '☉', Moon: '☽', Mercury: '☿', Venus: '♀', Mars: '♂', Jupiter: '♃', Saturn: '♄', Fortune: '⊗', Rahu: '☊', Ketu: '☋' };
 // Nothing past this age is listed: beyond a human lifespan.
 const MAX_DIRECTION_AGE = 101;
 const CLOSEST_EACH_SIDE = 12; // "closest" view: this many rows before and after today
@@ -2356,17 +2357,26 @@ function openKeyDates(date) {
   // bold rows) and any row that coincides with a primary direction.
   const zrStarts0 = zrStartsBetween(new Date(k.sr.getTime() - 2 * 86400000), new Date(k.nextSr.getTime() + 2 * 86400000));
   const zrNear = it => zrStarts0.some(z => Math.abs(z.date - it.date) <= 1.5 * 86400000);
+  const vimStarts = vimStartsBetween(new Date(k.sr.getTime() - 2 * 86400000), new Date(k.nextSr.getTime() + 2 * 86400000));
+  const narStarts = narayanaStartsBetween(new Date(k.sr.getTime() - 2 * 86400000), new Date(k.nextSr.getTime() + 2 * 86400000));
+  const sunIngr = vedicSunIngresses(natalDate, natalObserver.latitude, natalObserver.longitude, new Date(k.sr.getTime() - 2 * 86400000), new Date(k.nextSr.getTime() + 2 * 86400000));
+  const vimNear = it => vimStarts.some(v => Math.abs(v.start - it.date) <= 1.5 * 86400000) || sunIngr.some(x => Math.abs(x.date - it.date) <= 1.5 * 86400000) || narStarts.some(x => Math.abs(x.start - it.date) <= 1.5 * 86400000);
   const shown = keyDatesOnlyKey
-    ? items.filter(it => it.cls === 'kd-chapter' || it.cls.includes('kd-sr') || it.cls.includes('kd-ext') || it.pd.length || zrNear(it))
+    ? items.filter(it => it.cls === 'kd-chapter' || it.cls.includes('kd-sr') || it.cls.includes('kd-ext') || it.pd.length || zrNear(it) || vimNear(it))
     : items;
   // Zodiacal releasing (Spirit and Fortune, levels 1–3) changing sign within a
   // day of a row: noted under it.
   const zrStarts = zrStartsBetween(new Date(k.sr.getTime() - 2 * 86400000), new Date(k.nextSr.getTime() + 2 * 86400000));
-  for (const it of items) it.zr = zrStarts.filter(z => Math.abs(z.date - it.date) <= 1.5 * 86400000);
+  for (const it of items) {
+    it.zr = zrStarts.filter(z => Math.abs(z.date - it.date) <= 1.5 * 86400000);
+    it.vim = vimStarts.filter(v => Math.abs(v.start - it.date) <= 1.5 * 86400000);
+    it.sun = sunIngr.filter(x => Math.abs(x.date - it.date) <= 1.5 * 86400000);
+    it.nar = narStarts.filter(x => Math.abs(x.start - it.date) <= 1.5 * 86400000);
+  }
   const now = Date.now();
   const nextIdx = shown.findIndex(it => it.date.getTime() >= now);
   const rows = shown.map((it, i) => `<tr class="${it.cls}${i === nextIdx ? ' next-up' : ''}${it.pd.length ? ' kd-pd' : ''}">
-      <td>${it.dot ? `<span class="${it.dot}">●</span> ` : ''}${it.text}${it.pd.length ? `<div class="kd-pd-note">Primary direction also: ${it.pd.map(r => `${pdLabel(r)} (${fmtTableDate(r.date)})`).join('; ')}</div>` : ''}${it.zr.length ? `<div class="zr-kd-note">Zodiacal releasing also: ${it.zr.map(z => `${z.lot} L${z.level} → ${signShort(z.sign)}${z.loosing ? ' (LB)' : ''} (${fmtTableDate(z.date)})`).join('; ')}</div>` : ''}</td><td class="kd-house">${houseCell(it, rAscSign, rCusps)}</td><td class="kd-house">${houseCell(it, srAscSign, srCusps)}</td><td class="yv-date">${it.right}</td></tr>`).join('');
+      <td>${it.dot ? `<span class="${it.dot}">●</span> ` : ''}${it.text}${it.pd.length ? `<div class="kd-pd-note">Primary direction also: ${it.pd.map(r => `${pdLabel(r)} (${fmtTableDate(r.date)})`).join('; ')}</div>` : ''}${it.zr.length ? `<div class="zr-kd-note">Zodiacal releasing also: ${it.zr.map(z => `${z.lot} L${z.level} → ${signShort(z.sign)}${z.loosing ? ' (LB)' : ''} (${fmtTableDate(z.date)})`).join('; ')}</div>` : ''}${it.vim.length || it.sun.length || it.nar.length ? `<div class="vd-kd-note">Vedic also: ${[...it.nar.map(x => `Narayana ${nlab(x)} begins (${fmtTableDate(x.start)})`), ...it.vim.map(v => `Vimshottari ${v.path.join('–')} begins (${fmtTableDate(v.start)})`), ...it.sun.map(x => `☉ enters ${ZODIAC_SIGNS[x.sign].name}, ${x.onAL ? 'the Arudha Lagna' : 'trine to the Arudha Lagna'} (${fmtTableDate(x.date)})`)].join('; ')}</div>` : ''}</td><td class="kd-house">${houseCell(it, rAscSign, rCusps)}</td><td class="kd-house">${houseCell(it, srAscSign, srCusps)}</td><td class="yv-date">${it.right}</td></tr>`).join('');
   const prev = new Date(k.sr.getTime() - 86400000), next = new Date(k.nextSr.getTime() + 86400000);
   yearTitleEl.textContent = `Key dates — year of life ${y.completedYears + 1}`;
   yearBodyEl.innerHTML = `
@@ -2385,7 +2395,7 @@ function openKeyDates(date) {
     <div class="yv-row"><span>The four signs</span><span>${k.keySigns.map((s, i) => `<span class="${i === 0 ? 'kd-red' : 'kd-green'}">●</span> ${signShort(s)}`).join(' · ')}</span></div>
     <div class="yv-row"><span>Return Ascendant</span><span>${formatEclipticDegree(k.srAsc)}, directed once around the zodiac this year</span></div>
     <table><thead><tr><th>Event</th><th class="kd-house" title="Natal (radix) house, whole-sign">r House</th><th class="kd-house" title="Solar return house, whole-sign">SR House</th><th class="yv-date">Date</th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="yv-note">Benjamin Dykes, Revolutions workshop (2013). The solar return Ascendant is directed through the zodiac by the ascensions of the signs at the birthplace, one full turn per year. Shaded rows are the chapters of the year: the directed Ascendant in the sign of the profection (red) and the signs square and opposite it (green). Other rows are days when it reaches the lord of the year's conjunction, squares, trines or opposition, from its return position (<b>bold</b>) and its natal position; sextiles only inside the four signs. He reports events within a day or two of these. Blue rows are the lord's own transits: entering one of the four signs, and its stations${lord === 'Sun' || lord === 'Moon' ? ' — not used when the Sun or Moon is the lord' : ''}. The line marks the next date from today. Purple notes: a zodiacal-releasing period (Spirit or Fortune, levels 1–3) starts within a day. <i>Only key dates</i> keeps the chapters, the bold days and the red ones. <i>Expanded</i> adds, in grey, every sign, decan (Chaldean faces) and Egyptian bound the Ascendant enters, and its conjunctions with every planet's return and natal body (no aspects). <span class="kd-pd-key">Red</span>: a natal primary direction perfects within a day of that date. r House / SR House: where the event falls in the natal and the return chart — whole-sign (as Dykes uses) or Regiomontanus cusps; a chapter crossing a Regiomontanus cusp shows both houses.</div>`;
+    <div class="yv-note">Benjamin Dykes, Revolutions workshop (2013). The solar return Ascendant is directed through the zodiac by the ascensions of the signs at the birthplace, one full turn per year. Shaded rows are the chapters of the year: the directed Ascendant in the sign of the profection (red) and the signs square and opposite it (green). Other rows are days when it reaches the lord of the year's conjunction, squares, trines or opposition, from its return position (<b>bold</b>) and its natal position; sextiles only inside the four signs. He reports events within a day or two of these. Blue rows are the lord's own transits: entering one of the four signs, and its stations${lord === 'Sun' || lord === 'Moon' ? ' — not used when the Sun or Moon is the lord' : ''}. The line marks the next date from today. Purple notes: a zodiacal-releasing period (Spirit or Fortune, levels 1–3) starts within a day; orange notes (Vedic): a Vimshottari or Narayana mahadasha, antardasha or pratyantardasha starts, or the sidereal Sun enters a sign of the Arudha Lagna's trines, within a day. <i>Only key dates</i> keeps the chapters, the bold days and the red ones. <i>Expanded</i> adds, in grey, every sign, decan (Chaldean faces) and Egyptian bound the Ascendant enters, and its conjunctions with every planet's return and natal body (no aspects). <span class="kd-pd-key">Red</span>: a natal primary direction perfects within a day of that date. r House / SR House: where the event falls in the natal and the return chart — whole-sign (as Dykes uses) or Regiomontanus cusps; a chapter crossing a Regiomontanus cusp shows both houses.</div>`;
   yearBodyEl.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => openKeyDates(new Date(b.dataset.go))));
   yearBodyEl.querySelector('.kd-exp input').addEventListener('change', e => { keyDatesExpanded = e.target.checked; openKeyDates(date); });
   yearBodyEl.querySelector('.kd-only input').addEventListener('change', e => { keyDatesOnlyKey = e.target.checked; openKeyDates(date); });
@@ -2496,6 +2506,254 @@ function openReleasing() {
   yearPanel.hidden = false;
 }
 document.getElementById('zr-toggle-btn').addEventListener('click', () => { zr.l1 = zr.l2 = null; openReleasing(); });
+
+// ── Vimshottari dasha ─────────────────────────────────────────────────────
+// Every Vimshottari period start (levels 1–3) in [from, to].
+function vimStartsBetween(from, to) {
+  const out = [];
+  const overlaps = p => p.end >= from && p.start <= to;
+  for (const md of vimshottariPeriods(natalDate).filter(overlaps)) {
+    if (md.start >= from) out.push(md);
+    for (const ad of vimshottariPeriods(natalDate, md).filter(overlaps)) {
+      if (ad.start >= from && ad.start.getTime() !== md.start.getTime()) out.push(ad);
+      for (const pd of vimshottariPeriods(natalDate, ad).filter(overlaps)) {
+        if (pd.start >= from && pd.start.getTime() !== ad.start.getTime()) out.push(pd);
+      }
+    }
+  }
+  return out.filter(p => p.start >= from && p.start <= to);
+}
+// See astro.js vimshottariStart / vimshottariPeriods. Mahadashas, antardashas
+// of the chosen one, pratyantardashas of the chosen antardasha (current by
+// default; click to drill in). Times in the birth's UTC offset, as on
+// vedic-horo.com. Overlap notes as in the releasing panel.
+const vd = { md: null, ad: null };
+function openDasha() {
+  const L = lastState;
+  if (!L?.asc || !natalDate) return;
+  const s = vimshottariStart(natalDate);
+  const offset = tzOffsetMs(birthTz, natalDate.getTime());
+  const fmt = d => {
+    const x = new Date(d.getTime() + offset);
+    return `${x.getUTCFullYear()} ${MONTHS[x.getUTCMonth()]} ${String(x.getUTCDate()).padStart(2, '0')} <span class="vd-time">${String(x.getUTCHours()).padStart(2, '0')}:${String(x.getUTCMinutes()).padStart(2, '0')}</span>`;
+  };
+  const dms = x => `${Math.floor(x)}°${String(Math.floor(x * 60 % 60)).padStart(2, '0')}′${String(Math.floor(x * 3600 % 60)).padStart(2, '0')}″`;
+  const now = new Date();
+  const mds = vimshottariPeriods(natalDate);
+  const pick = (list, i) => list[i] ?? list.find(p => p.start <= now && now < p.end) ?? list[0];
+  const md = pick(mds, vd.md);
+  const ads = vimshottariPeriods(natalDate, md);
+  const ad = pick(ads, vd.ad);
+  const pds = vimshottariPeriods(natalDate, ad);
+
+  const pdList = computeAllDirections(
+    TABLE_POINT_KEYS, k => resolveDirectionPoint(k, L), k => BODY_BY_KEY[k], natalDate, natalObserver, SPHERE_RADIUS, MAX_DIRECTION_AGE,
+    { includeBoundCrossings: false, angles: { mc: L.mc, ic: L.ic, asc: L.asc, dsc: L.dsc }, significatorOnlyKeys: ['Fortune'] },
+  ).filter(r => r.arcDeg > 0.01);
+  const near = (a, b) => Math.abs(a - b) <= 1.5 * 86400000;
+  const pdLabel = r => `${pointLabel(r.promissorKey)} ${r.aspectGlyph}${r.aspectDir === 'dexter' ? ' Dxt.' : r.aspectDir === 'sinister' ? ' Sst.' : ''} → ${pointLabel(r.significatorKey)}`;
+  const fmtShort = d => `${d.getUTCFullYear()} ${MONTHS[d.getUTCMonth()]} ${String(d.getUTCDate()).padStart(2, '0')}`;
+  const adSpan = { start: ad.start, end: ad.end };
+  const zrIn = zrStartsBetween(new Date(md.start.getTime() - 2 * 86400000), new Date(md.end.getTime() + 2 * 86400000));
+  const kdIn = keyDateEvents(natalDate, natalObserver.latitude, natalObserver.longitude, L.asc.deg, adSpan.start, adSpan.end);
+
+  const table = (list, level, selected, withKd) => {
+    const rows = list.map((p, i) => {
+      const seen = new Set();
+      const pdHit = level === 1 ? [] : pdList.filter(r => near(r.date, p.start)).sort((a, b) => a.swapped - b.swapped)
+        .filter(r => { const k = r.arcDeg.toFixed(3); if (seen.has(k)) return false; seen.add(k); return true; });
+      const zrHit = level === 1 ? [] : zrIn.filter(z => near(z.date, p.start));
+      const kdHit = withKd ? kdIn.filter(e => near(e.date, p.start)) : [];
+      const notes = [
+        pdHit.length ? `<div class="kd-pd-note">Primary direction also: ${pdHit.map(r => `${pdLabel(r)} (${fmtShort(r.date)})`).join('; ')}</div>` : '',
+        zrHit.length ? `<div class="zr-kd-note">Zodiacal releasing also: ${zrHit.map(z => `${z.lot} L${z.level} → ${ZODIAC_SIGNS[z.sign].name}${z.loosing ? ' (LB)' : ''} (${fmtShort(z.date)})`).join('; ')}</div>` : '',
+        kdHit.length ? `<div class="zr-kd-note">Key date also: ${kdHit.map(e => `${e.label} (${fmtShort(e.date)})`).join('; ')}</div>` : '',
+      ].join('');
+      const cur = p.start <= now && now < p.end;
+      return `<tr data-level="${level}" data-i="${i}" class="${p === selected ? 'yv-now' : ''}${pdHit.length ? ' kd-pd' : ''}">
+        <td>${p.path.map(k => pointLabel(k)).join(' – ')} <span class="vd-name">${p.path.join('–')}</span>${cur ? ' <span class="zr-cur">now</span>' : ''}${notes}</td>
+        <td class="yv-date">${fmt(p.start)}</td><td class="yv-date">${fmt(p.end)}</td></tr>`;
+    }).join('');
+    const head = ['Mahadasha', 'Antardasha', 'Pratyantardasha'][level - 1];
+    return `<table class="zr-table"><thead><tr><th>${head}</th><th class="yv-date">From</th><th class="yv-date">To</th></tr></thead><tbody>${rows}</tbody></table>`;
+  };
+
+  yearTitleEl.textContent = 'Vimshottari dasha';
+  yearBodyEl.innerHTML = `
+    <div class="yv-row"><span>Ayanamsa</span><span>${dms(s.ayanamsa)} (Traditional Lahiri: Spica at 0° Libra, with nutation)</span></div>
+    <div class="yv-row"><span>Moon (sidereal)</span><span>${dms(s.moon % 30)} ${ZODIAC_SIGNS[Math.floor(s.moon / 30)].name} · ${NAKSHATRAS[s.nakshatra]} pada ${s.pada} · lord ${pointLabel(VIMSHOTTARI_LORD(s.lordIndex))} ${VIMSHOTTARI_LORD(s.lordIndex)} · ${(s.elapsed * 100).toFixed(1)}% of it passed at birth</span></div>
+    <div class="zr-label">Mahadashas</div>${table(mds, 1, md, false)}
+    <div class="zr-label">Antardashas of ${md.lord} (${fmtShort(md.start)} → ${fmtShort(md.end)})</div>${table(ads, 2, ad, false)}
+    <div class="zr-label">Pratyantardashas of ${ad.path.join('–')}</div>${table(pds, 3, null, true)}
+    <div class="yv-note">Settings follow vedic-horo.com's defaults: Traditional Lahiri ayanamsa, dashas from the Moon, years of 365.2564 days (sidereal). The cycle starts with the lord of the Moon's nakshatra; the share of the nakshatra the Moon has already passed is taken off its first period. Times are in the birth's UTC offset. Click a mahadasha or antardasha to open its sub-periods. <span class="kd-pd-key">Red</span>: a natal primary direction within a day of the period's start; purple notes: zodiacal releasing (levels 1–3) or a Dykes key date (pratyantardashas) on that day.</div>`;
+  yearBodyEl.querySelectorAll('tr[data-level="1"]').forEach(tr => tr.addEventListener('click', () => { vd.md = Number(tr.dataset.i); vd.ad = null; openDasha(); }));
+  yearBodyEl.querySelectorAll('tr[data-level="2"]').forEach(tr => tr.addEventListener('click', () => { vd.ad = Number(tr.dataset.i); openDasha(); }));
+  yearPanel.hidden = false;
+}
+const VIMSHOTTARI_LORD = i => ['Ketu', 'Venus', 'Sun', 'Moon', 'Mars', 'Rahu', 'Jupiter', 'Saturn', 'Mercury'][i];
+// ── Vedic key dates of the year (simple chain after Rath) ──────────────────
+// See astro.js computeVedicKeyDates. One sidereal solar year: Sudarshana year
+// signs and progressed Jupiter/Saturn in the header; rows for the Vimshottari
+// antar/pratyantardashas starting and the Sun's transits through the trines of
+// the Arudha Lagna (Rath's Rule 2); overlap notes as in the other panels.
+let vedicExpanded = false, vedicOnlyKey = false;
+function openVedicKeyDates(date) {
+  const L = lastState;
+  if (!L?.asc || !natalDate) return;
+  const v = computeVedicKeyDates(natalDate, natalObserver.latitude, natalObserver.longitude, date);
+  const S = i => `${ZODIAC_SIGNS[i].glyph}︎ ${ZODIAC_SIGNS[i].name}`;
+  const fmtD = d => `${d.getUTCFullYear()} ${MONTHS[d.getUTCMonth()]} ${String(d.getUTCDate()).padStart(2, '0')}`;
+  const dms = x => `${Math.floor(x % 30)}°${String(Math.floor(x * 60 % 60)).padStart(2, '0')}′`;
+  const house = sign => ((sign - v.natal.lagnaSign + 12) % 12) + 1;
+  const yearSigns = new Set(v.sudarshana.map(x => x.sign));
+  const tag = sign => [yearSigns.has(sign) ? "the year's sign" : '', sign === v.natal.arudhaLagna ? 'Arudha Lagna' : v.trines.includes(sign) ? 'AL trine' : ''].filter(Boolean).join(', ');
+
+  const items = [
+    ...v.sudarshanaMonths.map((m, i) => ({ date: m.start, sign: m.signs[0].sign, key: true, cls: 'kd-chapter',
+      text: `Sudarshana month ${i + 1}: house ${m.house} · ${m.signs.map(x => `${x.from} ${S(x.sign)}`).join(' · ')}`, right: `${fmtD(m.start)} → ${fmtD(m.end)}` })),
+    ...v.dashas.map(d => ({ date: d.start, sign: null, key: d.level === 2, cls: d.level === 2 ? 'kd-sr' : '',
+      text: `${d.level === 2 ? 'Antardasha' : 'Pratyantardasha'} ${d.path.map(k => pointLabel(k)).join(' – ')} <span class="vd-name">${d.path.join('–')}</span> begins`, right: fmtD(d.start) })),
+    ...narayanaStartsBetween(v.yearStart, v.yearEnd).map(p => ({ date: p.start, sign: p.sign, key: p.level <= 2, cls: p.level <= 2 ? 'kd-sr' : '',
+      text: `Narayana ${['mahadasha', 'antardasha', 'pratyantardasha'][p.level - 1]} ${p.path.map(s => ZODIAC_SIGNS[s].glyph + '\uFE0E').join(' – ')} <span class="vd-name">${nlab(p)}</span> begins`, right: fmtD(p.start) })),
+    ...v.sunWindows.map(w => ({ date: w.start, sign: w.sign, key: true, cls: 'kd-sr kd-sun',
+      text: `☉ in ${S(w.sign)} (${w.sign === v.natal.arudhaLagna ? 'on the Arudha Lagna' : 'trine to the Arudha Lagna'})`, right: `${fmtD(w.start)} → ${fmtD(w.end)}` })),
+    ...v.transits.map(t => { const tg = tag(t.sign); return { date: t.date, sign: t.sign, key: !!tg, cls: 'kd-transit',
+      text: `${pointLabel(t.planet)} ${t.event} ${t.event.startsWith('stations') ? 'in ' : ''}${S(t.sign)}${t.retro ? ' (retrograde)' : ''}${tg ? ` <span class="kd-pos">${tg}</span>` : ''}`, right: fmtD(t.date) }; }),
+    ...(vedicExpanded ? v.moonDays.map(w => ({ date: w.start, sign: v.moon8, key: false, cls: 'kd-ext',
+      text: `☽ in ${S(v.moon8)}, 8th from the natal Moon (chandrashtama)`, right: `${fmtD(w.start)} → ${fmtD(w.end)}` })) : []),
+  ].sort((a, b) => a.date - b.date);
+
+  const pdList = computeAllDirections(
+    TABLE_POINT_KEYS, k => resolveDirectionPoint(k, L), k => BODY_BY_KEY[k], natalDate, natalObserver, SPHERE_RADIUS, MAX_DIRECTION_AGE,
+    { includeBoundCrossings: false, angles: { mc: L.mc, ic: L.ic, asc: L.asc, dsc: L.dsc }, significatorOnlyKeys: ['Fortune'] },
+  ).filter(r => r.arcDeg > 0.01);
+  const pad = 2 * 86400000;
+  const kdIn = keyDateEvents(natalDate, natalObserver.latitude, natalObserver.longitude, L.asc.deg, new Date(v.yearStart - pad), new Date(v.yearEnd.getTime() + pad));
+  const zrIn = zrStartsBetween(new Date(v.yearStart - pad), new Date(v.yearEnd.getTime() + pad));
+  const near = (a, b) => Math.abs(a - b) <= 1.5 * 86400000;
+  const pdLabel = r => `${pointLabel(r.promissorKey)} ${r.aspectGlyph}${r.aspectDir === 'dexter' ? ' Dxt.' : r.aspectDir === 'sinister' ? ' Sst.' : ''} → ${pointLabel(r.significatorKey)}`;
+  for (const it of items) {
+    const seen = new Set();
+    it.pds = pdList.filter(r => near(r.date, it.date)).sort((a, b) => a.swapped - b.swapped)
+      .filter(r => { const k = r.arcDeg.toFixed(3); if (seen.has(k)) return false; seen.add(k); return true; });
+    it.kds = kdIn.filter(e => near(e.date, it.date));
+    it.zrs = zrIn.filter(z => near(z.date, it.date));
+  }
+  const shown = vedicOnlyKey ? items.filter(it => it.key || it.pds.length || it.kds.length || it.zrs.length) : items;
+  const now = Date.now();
+  const nextIdx = shown.findIndex(it => it.date.getTime() >= now);
+  const rows = shown.map((it, i) => {
+    const notes = [
+      it.pds.length ? `<div class="kd-pd-note">Primary direction also: ${it.pds.map(r => `${pdLabel(r)} (${fmtD(r.date)})`).join('; ')}</div>` : '',
+      it.kds.length ? `<div class="zr-kd-note">Key date (Dykes) also: ${it.kds.map(e => `${e.label} (${fmtD(e.date)})`).join('; ')}</div>` : '',
+      it.zrs.length ? `<div class="zr-kd-note">Zodiacal releasing also: ${it.zrs.map(z => `${z.lot} L${z.level} → ${ZODIAC_SIGNS[z.sign].name}${z.loosing ? ' (LB)' : ''} (${fmtD(z.date)})`).join('; ')}</div>` : '',
+    ].join('');
+    return `<tr class="${it.cls}${i === nextIdx ? ' next-up' : ''}${it.pds.length ? ' kd-pd' : ''}"><td>${it.text}${notes}</td><td class="kd-house">${it.sign == null ? '' : house(it.sign)}</td><td class="yv-date">${it.right}</td></tr>`;
+  }).join('');
+  const prog = v.progressed.map(p => `${pointLabel(p.planet)} ${p.planet} in ${S(p.sign)} (house ${p.house})${p.touched.length || p.lagnaTouched ? ': ' + [...p.touched.map(t => `${t.how} ${pointLabel(t.planet)}`), ...(p.lagnaTouched ? ['touches the Lagna'] : [])].join(', ') : ''}`).join(' · ');
+  const prev = new Date(v.yearStart.getTime() - 86400000), next = new Date(v.yearEnd.getTime() + 86400000);
+
+  yearTitleEl.textContent = `Vedic key dates — year of life ${v.k + 1}`;
+  yearBodyEl.innerHTML = `
+    <div class="yv-hit kd-nav">
+      <button type="button" class="ghost-btn" data-go="${prev.toISOString()}">◀</button>
+      <span>${fmtD(v.yearStart)} → ${fmtD(v.yearEnd)}</span>
+      <button type="button" class="ghost-btn" data-go="${next.toISOString()}">▶</button>
+      <label class="kd-only"><input type="checkbox" data-opt="only"${vedicOnlyKey ? ' checked' : ''}> Only key dates</label>
+      <label class="kd-exp"><input type="checkbox" data-opt="exp"${vedicExpanded ? ' checked' : ''}> Expanded</label>
+    </div>
+    <div class="yv-row"><span>Sidereal chart</span><span>Lagna ${dms(v.natal.lagna)} ${S(v.natal.lagnaSign)} · Moon ${dms(v.natal.planets.Moon)} ${S(Math.floor(v.natal.planets.Moon / 30))} · Sun ${dms(v.natal.planets.Sun)} ${S(Math.floor(v.natal.planets.Sun / 30))} · Arudha Lagna ${S(v.natal.arudhaLagna)}</span></div>
+    <div class="yv-row"><span>Sudarshana year</span><span>house ${v.sudarshana[0].house} · ${v.sudarshana.map(x => `from ${x.from}: ${S(x.sign)}`).join(' · ')}</span></div>
+    <div class="yv-row"><span>Progressed</span><span>${prog}</span></div>
+    <div class="yv-row"><span>Vimshottari</span><span>${v.running ? `${pointLabel(v.running.lord)} ${v.running.lord} mahadasha` : ''}</span></div>
+    <table><thead><tr><th>Event</th><th class="kd-house" title="House from the sidereal Lagna, whole sign">House</th><th class="yv-date">Date</th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="yv-note">Vedic timing after Sanjay Rath (Crux of Vedic Astrology) and Visti Larsen: sidereal, Traditional Lahiri, whole signs, one sidereal solar year at a time. <b>Year</b> — Sudarshana chakra: the sign k after the Lagna, Moon and Sun (k = completed years); progressed Jupiter (a sign a year) and Saturn (a sign per 2½ years) with the natal planets they conjoin or aspect — Rath times good events by Jupiter and rules out years Saturn touches the significator. <b>Shaded rows</b> — Sudarshana months, one house a month. <b>Bold</b> — Vimshottari and Narayana antardashas (and Narayana mahadashas) beginning, and the Sun's transit through the trines of the Arudha Lagna (an adaptation of Rath's Rule 2, which he states for the A8 in timing death; the Sun is in those signs about a quarter of the year). Plain rows: Vimshottari and Narayana pratyantardashas beginning. <b>Blue</b> — Jupiter and Saturn by transit: sign ingresses and stations, tagged when the sign is the year's Sudarshana sign or the Arudha Lagna or its trines. <i>Only key dates</i> keeps months, antardashas, Sun months, tagged transits and rows with an overlap. <i>Expanded</i> adds, in grey, the Moon's passages through the 8th sign from the natal Moon (chandrashtama; "the days of good/evil are timed from the Moon", Crux). House: from the sidereal Lagna, whole sign. The line marks the next date from today. <span class="kd-pd-key">Red</span>: a natal primary direction within a day; purple notes: a Dykes key date or zodiacal releasing on that day.</div>`;
+  yearBodyEl.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => openVedicKeyDates(new Date(b.dataset.go))));
+  yearBodyEl.querySelector('[data-opt="only"]').addEventListener('change', e => { vedicOnlyKey = e.target.checked; openVedicKeyDates(date); });
+  yearBodyEl.querySelector('[data-opt="exp"]').addEventListener('change', e => { vedicExpanded = e.target.checked; openVedicKeyDates(date); });
+  yearPanel.hidden = false;
+  yearBodyEl.querySelector('tr.next-up')?.scrollIntoView({ block: 'center' });
+}
+// ── Narayana dasha ────────────────────────────────────────────────────────
+// See astro.js computeNarayanaDasha. Same layout as the Vimshottari panel.
+let narayanaCache = null;
+function narayanaFor() {
+  const key = `${natalDate.getTime()}|${natalObserver.latitude}|${natalObserver.longitude}`;
+  if (narayanaCache?.key !== key) narayanaCache = { key, nd: computeNarayanaDasha(natalDate, natalObserver.latitude, natalObserver.longitude) };
+  return narayanaCache.nd;
+}
+// Every Narayana period start (levels 1–3) in [from, to].
+function narayanaStartsBetween(from, to) {
+  const nd = narayanaFor(), out = [];
+  const overlaps = p => p.end >= from && p.start <= to;
+  for (const md of nd.mahadashas.filter(overlaps)) {
+    if (md.start >= from) out.push(md);
+    for (const ad of nd.subperiods(md).filter(overlaps)) {
+      if (ad.start >= from && ad.start.getTime() !== md.start.getTime()) out.push(ad);
+      for (const pd of nd.subperiods(ad).filter(overlaps)) if (pd.start >= from && pd.start.getTime() !== ad.start.getTime()) out.push(pd);
+    }
+  }
+  return out.filter(p => p.start >= from && p.start <= to);
+}
+const nlab = p => p.path.map(s => ZODIAC_SIGNS[s].name).join('–');
+const nd_ = { md: null, ad: null };
+function openNarayana() {
+  const L = lastState;
+  if (!L?.asc || !natalDate) return;
+  const nd = narayanaFor();
+  const offset = tzOffsetMs(birthTz, natalDate.getTime());
+  const fmt = d => { const x = new Date(d.getTime() + offset); return `${x.getUTCFullYear()} ${MONTHS[x.getUTCMonth()]} ${String(x.getUTCDate()).padStart(2, '0')} <span class="vd-time">${String(x.getUTCHours()).padStart(2, '0')}:${String(x.getUTCMinutes()).padStart(2, '0')}</span>`; };
+  const fmtShort = d => `${d.getUTCFullYear()} ${MONTHS[d.getUTCMonth()]} ${String(d.getUTCDate()).padStart(2, '0')}`;
+  const now = new Date();
+  const pick = (list, i) => list[i] ?? list.find(p => p.start <= now && now < p.end) ?? list[0];
+  const md = pick(nd.mahadashas, nd_.md), ads = nd.subperiods(md), ad = pick(ads, nd_.ad), pds = nd.subperiods(ad);
+  const pdList = computeAllDirections(
+    TABLE_POINT_KEYS, k => resolveDirectionPoint(k, L), k => BODY_BY_KEY[k], natalDate, natalObserver, SPHERE_RADIUS, MAX_DIRECTION_AGE,
+    { includeBoundCrossings: false, angles: { mc: L.mc, ic: L.ic, asc: L.asc, dsc: L.dsc }, significatorOnlyKeys: ['Fortune'] },
+  ).filter(r => r.arcDeg > 0.01);
+  const near = (a, b) => Math.abs(a - b) <= 1.5 * 86400000;
+  const pdLabel = r => `${pointLabel(r.promissorKey)} ${r.aspectGlyph}${r.aspectDir === 'dexter' ? ' Dxt.' : r.aspectDir === 'sinister' ? ' Sst.' : ''} → ${pointLabel(r.significatorKey)}`;
+  const zrIn = zrStartsBetween(new Date(md.start.getTime() - 2 * 86400000), new Date(md.end.getTime() + 2 * 86400000));
+  const vimIn = vimStartsBetween(new Date(md.start.getTime() - 2 * 86400000), new Date(md.end.getTime() + 2 * 86400000));
+  const kdIn = keyDateEvents(natalDate, natalObserver.latitude, natalObserver.longitude, L.asc.deg, ad.start, ad.end);
+  const lagnaSign = siderealChart(natalDate, natalObserver.latitude, natalObserver.longitude).lagnaSign;
+  const house = s => ((s - lagnaSign) + 12) % 12 + 1;
+  const table = (list, level, selected) => {
+    const rows = list.map((p, i) => {
+      const seen = new Set();
+      const pdHit = level === 1 ? [] : pdList.filter(r => near(r.date, p.start)).sort((a, b) => a.swapped - b.swapped)
+        .filter(r => { const k = r.arcDeg.toFixed(3); if (seen.has(k)) return false; seen.add(k); return true; });
+      const zrHit = level === 1 ? [] : zrIn.filter(z => near(z.date, p.start));
+      const vimHit = level === 1 ? [] : vimIn.filter(v => near(v.start, p.start));
+      const kdHit = level === 3 ? kdIn.filter(e => near(e.date, p.start)) : [];
+      const notes = [
+        pdHit.length ? `<div class="kd-pd-note">Primary direction also: ${pdHit.map(r => `${pdLabel(r)} (${fmtShort(r.date)})`).join('; ')}</div>` : '',
+        zrHit.length ? `<div class="zr-kd-note">Zodiacal releasing also: ${zrHit.map(z => `${z.lot} L${z.level} → ${ZODIAC_SIGNS[z.sign].name}${z.loosing ? ' (LB)' : ''} (${fmtShort(z.date)})`).join('; ')}</div>` : '',
+        kdHit.length ? `<div class="zr-kd-note">Key date also: ${kdHit.map(e => `${e.label} (${fmtShort(e.date)})`).join('; ')}</div>` : '',
+        vimHit.length ? `<div class="vd-kd-note">Vimshottari also: ${vimHit.map(v => `${v.path.join('–')} (${fmtShort(v.start)})`).join('; ')}</div>` : '',
+      ].join('');
+      const cur = p.start <= now && now < p.end;
+      return `<tr data-level="${level}" data-i="${i}" class="${p === selected ? 'yv-now' : ''}${pdHit.length ? ' kd-pd' : ''}">
+        <td>${p.path.map(s => `${ZODIAC_SIGNS[s].glyph}\uFE0E`).join(' – ')} <span class="vd-name">${nlab(p)}</span>${level === 1 ? ` <span class="vd-name">${p.years} y</span>` : ''}${cur ? ' <span class="zr-cur">now</span>' : ''}${notes}</td>
+        <td class="kd-house">${house(p.sign)}</td><td class="yv-date">${fmt(p.start)}</td><td class="yv-date">${fmt(p.end)}</td></tr>`;
+    }).join('');
+    const head = ['Mahadasha', 'Antardasha', 'Pratyantardasha'][level - 1];
+    return `<table class="zr-table"><thead><tr><th>${head}</th><th class="kd-house">House</th><th class="yv-date">From</th><th class="yv-date">To</th></tr></thead><tbody>${rows}</tbody></table>`;
+  };
+  yearTitleEl.textContent = 'Narayana dasha';
+  yearBodyEl.innerHTML = `
+    <div class="yv-row"><span>Starts from</span><span>${ZODIAC_SIGNS[nd.start].name} (the stronger of the Lagna and the 7th) · order ${nd.order.map(s => ZODIAC_SIGNS[s].glyph + '\uFE0E').join(' ')}</span></div>
+    <div class="zr-label">Mahadashas</div>${table(nd.mahadashas, 1, md)}
+    <div class="zr-label">Antardashas of ${ZODIAC_SIGNS[md.sign].name} (${fmtShort(md.start)} → ${fmtShort(md.end)})</div>${table(ads, 2, ad)}
+    <div class="zr-label">Pratyantardashas of ${nlab(ad)}</div>${table(pds, 3, null)}
+    <div class="yv-note">Narayana dasha after Sanjay Rath (Narayana Dasa, ch.2–3), sidereal (Traditional Lahiri), years of 365.2564 days; matched to vedic-horo.com's tables (every mahadasha and antardasha of three test charts, within 2 minutes). A sign-based dasha like zodiacal releasing: each sign rules for the years from it to its lord; antardashas are twelve equal parts, starting from the sign of the lord of the stronger of the dasha sign and its 7th. Pratyantardashas follow the same rule one level down (not checked against the site, which shows two levels). House: from the sidereal Lagna. Times in the birth's UTC offset. Click a mahadasha or antardasha to open its sub-periods. Overlap notes as in the other panels.</div>`;
+  yearBodyEl.querySelectorAll('tr[data-level="1"]').forEach(tr => tr.addEventListener('click', () => { nd_.md = Number(tr.dataset.i); nd_.ad = null; openNarayana(); }));
+  yearBodyEl.querySelectorAll('tr[data-level="2"]').forEach(tr => tr.addEventListener('click', () => { nd_.ad = Number(tr.dataset.i); openNarayana(); }));
+  yearPanel.hidden = false;
+}
+document.getElementById('narayana-btn').addEventListener('click', () => { nd_.md = nd_.ad = null; openNarayana(); });
+document.getElementById('vedic-keydates-btn').addEventListener('click', () => openVedicKeyDates(new Date()));
+document.getElementById('dasha-toggle-btn').addEventListener('click', () => { vd.md = vd.ad = null; openDasha(); });
 
 document.getElementById('year-close-btn').addEventListener('click', () => { yearPanel.hidden = true; });
 

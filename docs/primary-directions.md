@@ -521,6 +521,74 @@ Rows are flagged where a period starts within about a day of a natal primary dir
 Fortune significator in the directions table is Ptolemy/Morin's unreversed form; for a
 day chart the two agree.
 
+## Vimshottari dasha (vedic-horo.com defaults)
+
+`trueChitraAyanamsa` / `vimshottariStart` / `vimshottariPeriods` in `astro.js`; sidebar
+"☸ Vimshottari dasha". Settings from vedic-horo.com's manual (defaults for visitors):
+ayanamsa "Traditional Lahiri", year 365.2564 days (sidereal), dashas from the Moon,
+true node, Swiss Ephemeris.
+
+- **Ayanamsa.** Their sidereal positions equal our apparent tropical longitudes minus
+  the True Chitra value to within ~1″ on three of their charts (a 1991 chart, 1950 London,
+  2020 Madrid). That value is Swiss Ephemeris SIDM_TRUE_CITRA with nutation (Spica held at
+  0° Libra) — the other Lahiri variants are 17–59″ off. Implemented as Spica's apparent
+  longitude of date − 180° (Hipparcos position + proper motion); agrees with Swiss
+  Ephemeris to 0.1″ at all three dates.
+- **Periods.** Lord of the Moon's nakshatra first; the share of the nakshatra already
+  passed is removed from its period; sub-periods start with the parent's lord, each
+  parent × lord years / 120. Lengths match theirs exactly.
+- **Known difference.** Their mahadasha start dates are 2.3 days later (the 1991 chart),
+  0.8 days earlier (1950) and 1.9 days later (2020) than ours. Working backwards, their
+  dashas imply a Moon −44″, +11″, −11″ off the Moon they display — the sign varies, so
+  it is not an ayanamsa or year-length choice; it looks like a less precise Moon in their
+  dasha code. We follow their displayed Moon. Checked in `verify-directions.mjs`
+  (within 3 days).
+
+## Narayana dasha
+
+`computeNarayanaDasha` in `astro.js`; sidebar "♒︎ Narayana dasha". Rules from Rath's
+*Narayana Dasa* (ch.2–3): start from the stronger of Lagna/7th; order by sign quality
+(movable consecutive, fixed every 6th, dual trines then the 10th) and the 9th's footedness,
+with Ketu reversing and Saturn regularising; length from sign to lord (zodiacal for
+odd-footed, reverse for even-footed) minus one, ±1 for the lord's exaltation/debility, 12
+if the lord is in the sign, Scorpio/Aquarius dual-lord rules; second cycle 12 − first;
+antardashas twelve equal parts from the sign of the stronger sign's lord, direction by
+that sign's parity, Ketu reversing, Saturn regularising. Sign strength: planets, then
+Mercury/Jupiter/lord joining or aspecting, then dignity, then dual > fixed > movable, then
+the lord's degree, then the longer dasha. True node (osculating) for Rahu/Ketu.
+
+Checked against vedic-horo.com: every mahadasha and antardasha of three charts (a 1991
+chart, 1950 London, 2020 Madrid — 780 rows) within 2 minutes. One deliberate choice
+follows the site rather than the book: no exaltation/debility year for Rahu/Ketu (the
+site gives Aquarius 8 years for Rahu in Gemini in the 2020 chart; Rath's book would add
+one). Pratyantardashas use the same antardasha rule one level down; the site shows only
+two levels, so they are unchecked. Anchors for the London and Madrid charts in `verify-directions.mjs`.
+
+## Vedic key dates (simple chain after Rath)
+
+`computeVedicKeyDates` in `astro.js`; sidebar "🪷 Vedic key dates". A deliberately small
+subset of the chain in Rath's *Crux of Vedic Astrology* (and Larsen), keeping only rules
+that need no judgment. Sidereal (Traditional Lahiri), whole signs, one sidereal solar
+year at a time.
+- **Year:** Sudarshana chakra (Crux §7.1, pp.8–9): the sign k after the Lagna, Moon and
+  Sun (k = completed years); Jupiter progressed a sign a year and Saturn a sign per 2½
+  years from their natal signs, with the natal planets they conjoin or aspect.
+- **Month:** the Sun's transit through the trines of the Arudha Lagna. An adaptation:
+  Rath's Rule 2 (Crux p.327) and Larsen (p.337) state it for the A8 in timing death only.
+  The Sun is in one of three signs ~25% of the year, so single hits prove little.
+- **Chapters:** Sudarshana months (one house a month from the year's sign, Crux §7.1);
+  Vimshottari antar- and pratyantardashas beginning.
+- **Transits:** Jupiter and Saturn (sidereal) sign ingresses and stations, tagged when the
+  sign is the year's Sudarshana sign or the AL / its trines.
+- **Expanded:** chandrashtama — the Moon in the 8th sign from the natal Moon ("the days of
+  good/evil are timed from the Moon", Crux).
+- Toggles as in the Dykes panel: Only key dates, Expanded; House column from the sidereal
+  Lagna (whole sign).
+- Overlap notes against primary directions, Dykes key dates and zodiacal releasing.
+Arudha Lagna: as many signs from the Lagna lord as it is from the Lagna; the 10th from
+there if that lands in the 1st or 7th. Mars rules Scorpio and Saturn Aquarius (co-lords
+Ketu/Rahu not used).  Left out: Narayana dasha, divisional charts, Mudda dasha, tithi rule.
+
 ## Angles as promissors
 
 Morin used ASC/MC/IC/DSC (and house cusps) only as significators. Louis (*Primary

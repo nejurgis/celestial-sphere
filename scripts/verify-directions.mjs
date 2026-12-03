@@ -233,6 +233,56 @@ for (const chart of DATASET) {
   console.log(`\nZodiacal releasing (Louis): Leo from ${l1[1].start.toISOString().slice(0, 10)} (book 2036-08-22), 13th sub-period ${A.ZODIAC_SIGNS[l2[12].sign].name}${l2[12].loosing ? ' (LB)' : ''}  ${ok ? 'ok' : 'FAIL'}`);
 }
 
+// ── Vimshottari / sidereal positions vs vedic-horo.com ───────────────────────
+// Ayanamsa: Swiss Ephemeris SIDM_TRUE_CITRA (true) at three dates; sidereal Moon:
+// the site's displayed values. Dasha: the site's mahadasha starts are reproduced
+// within 3 days — its own dashas imply a Moon up to ±45″ off the Moon it
+// displays (see docs), so an exact match is not possible.
+{
+  const dms = (d, m, s) => d + m / 60 + s / 3600;
+  console.log('\nVedic (vedic-horo.com defaults)');
+  for (const [utc, seAyan, siteMoon, siteMd] of [
+    [[1950, 0, 1, 12, 0], dms(23, 8, 29.20), 30 + dms(14, 24, 11), ['Moon', Date.UTC(1946, 8, 12, 11, 32)]],
+    [[2020, 6, 15, 1, 30], dms(24, 7, 24.54), dms(21, 47, 22), ['Venus', Date.UTC(2007, 10, 9, 17, 50)]],
+  ]) {
+    const date = new Date(Date.UTC(...utc));
+    const s = A.vimshottariStart(date);
+    const ayErr = (s.ayanamsa - seAyan) * 3600, moonErr = (s.moon - siteMoon) * 3600;
+    const md = A.vimshottariPeriods(date).find(p => p.lord === siteMd[0]);
+    const dDays = (md.start.getTime() - siteMd[1]) / 86400000;
+    const ok = Math.abs(ayErr) < 1 && Math.abs(moonErr) < 3 && Math.abs(dDays) < 3;
+    if (!ok) worst = Infinity;
+    console.log(`  ${date.toISOString().slice(0, 10)}: ayanamsa ${ayErr.toFixed(2)}″ vs Swiss Eph, Moon ${moonErr.toFixed(1)}″ vs site, ${siteMd[0]} dasha ${dDays.toFixed(2)} d vs site  ${ok ? 'ok' : 'FAIL'}`);
+  }
+  // Durations: an antardasha lasts mahadasha × its lord's years / 120.
+  const md = A.vimshottariPeriods(new Date(Date.UTC(2020, 6, 15, 1, 30)))[1];
+  const ad = A.vimshottariPeriods(new Date(Date.UTC(2020, 6, 15, 1, 30)), md);
+  const want = (md.end - md.start) * A.VIMSHOTTARI[ad[1].lordIndex][1] / 120;
+  const okLen = Math.abs((ad[1].end - ad[1].start) - want) < 1000 && Math.abs(ad[8].end - md.end) < 1000;
+  if (!okLen) worst = Infinity;
+  console.log(`  antardasha lengths (${md.lord} mahadasha)  ${okLen ? 'ok' : 'FAIL'}`);
+}
+
+// ── Narayana dasha vs vedic-horo.com ─────────────────────────────────────────
+// Mahadasha order and first-cycle years for two of the site's charts (all 780
+// mahadasha/antardasha rows of three charts were matched to within 2 minutes
+// when this was built; the anchors below keep it that way).
+{
+  console.log('\nNarayana dasha (vedic-horo.com)');
+  for (const [label, utc, lat, lon, order, years, adOrder] of [
+    ['1950-01-01 London', [1950, 0, 1, 12, 0], 51.5, 7 / 60, 'Lib Sco Sag Cap Aqu Pis Ari Tau Gem Can Leo Vir', '3,10,0,5,6,1,5,8,7,3,8,8', null],
+    ['2020-07-15 Madrid', [2020, 6, 15, 1, 30], 40.7, -3.7, 'Tau Sag Can Aqu Vir Ari Sco Gem Cap Leo Pis Lib', '12,12,3,8,3,11,1,12,12,2,3,7', 'Tau Ari Pis Aqu Cap Sag Sco Lib Vir Leo Can Gem'],
+  ]) {
+    const nd = A.computeNarayanaDasha(new Date(Date.UTC(...utc)), lat, lon);
+    const gotOrder = nd.order.map(x => A.ZODIAC_SIGNS[x].name.slice(0, 3)).join(' ');
+    const gotYears = nd.order.map(x => nd.firstCycle[x]).join(',');
+    const gotAd = adOrder ? nd.subperiods(nd.mahadashas[0]).map(x => A.ZODIAC_SIGNS[x.sign].name.slice(0, 3)).join(' ') : null;
+    const ok = gotOrder === order && gotYears === years && (!adOrder || gotAd === adOrder);
+    if (!ok) worst = Infinity;
+    console.log(`  ${label}: ${gotOrder} | ${gotYears}  ${ok ? 'ok' : `FAIL (site ${order} | ${years})`}`);
+  }
+}
+
 // ── Morin/Holden worked example (Astrologia Gallica Book 22, Appendix 5) ──────
 // Direction of Mars to the conjunction of Jupiter in mundo, chart of Sixtus ab
 // Hemminga: RAMC 165°24′, latitude 53°N. Published: pole 47°21′, arc 25°46′

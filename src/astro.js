@@ -1632,3 +1632,392 @@ export function zrSubperiods(parent, level) {
   }
   return out;
 }
+
+// ── Vedic: ayanamsa, nakshatras, Vimshottari dasha ───────────────────────────
+// Matched to vedic-horo.com's defaults (its manual, Settings): ayanamsa
+// "Traditional Lahiri", year 365.2564 days (sidereal), dashas from the Moon.
+// Their sidereal positions equal our apparent tropical longitudes minus the
+// True Chitra ayanamsa with nutation — Spica held at 0° Libra — to within ~1″
+// (checked on three of their charts; Swiss Ephemeris SIDM_TRUE_CITRA agrees to
+// 0.1″). So the ayanamsa here is Spica's apparent longitude of date − 180°.
+const SPICA = { ra: 13 + 25 / 60 + 11.5794 / 3600, dec: -(11 + 9 / 60 + 40.759 / 3600), pmRa: -42.35, pmDec: -30.67 }; // ICRS J2000, mas/yr
+export function trueChitraAyanamsa(date) {
+  const yrs = (date.getTime() - Date.UTC(2000, 0, 1, 12)) / (365.25 * DAY_MS);
+  const dec = SPICA.dec + (SPICA.pmDec * 1e-3 * yrs) / 3600;
+  const ra = SPICA.ra + (SPICA.pmRa * 1e-3 * yrs) / 3600 / Math.cos(dec * Math.PI / 180) / 15;
+  Astronomy.DefineStar(Astronomy.Body.Star1, ra, dec, 250);
+  const lon = Astronomy.Ecliptic(Astronomy.GeoVector(Astronomy.Body.Star1, date, true)).elon;
+  return ((lon - 180) % 360 + 360) % 360;
+}
+
+export const NAKSHATRAS = ['Ashvini', 'Bharani', 'Krittika', 'Rohini', 'Mrigashira', 'Ardra', 'Punarvasu', 'Pushya', 'Ashlesha',
+  'Magha', 'Purva Phalguni', 'Uttara Phalguni', 'Hasta', 'Chitra', 'Swati', 'Vishakha', 'Anuradha', 'Jyeshtha',
+  'Mula', 'Purva Ashadha', 'Uttara Ashadha', 'Shravana', 'Dhanishta', 'Shatabhisha', 'Purva Bhadrapada', 'Uttara Bhadrapada', 'Revati'];
+// Dasha lords in order, from Ashvini's (Ketu), and their years (120 in all).
+export const VIMSHOTTARI = [['Ketu', 7], ['Venus', 20], ['Sun', 6], ['Moon', 10], ['Mars', 7], ['Rahu', 18], ['Jupiter', 16], ['Saturn', 19], ['Mercury', 17]];
+export const VIMSHOTTARI_YEAR_DAYS = 365.2564;
+const NAK_SPAN = 40 / 3; // 13°20′
+
+// Sidereal Moon at birth and where its dasha cycle starts.
+export function vimshottariStart(natalDate) {
+  const ayanamsa = trueChitraAyanamsa(natalDate);
+  const moon = ((eclipticOf(Astronomy.Body.Moon, natalDate).elon - ayanamsa) % 360 + 360) % 360;
+  const nak = Math.floor(moon / NAK_SPAN);
+  const elapsed = (moon - nak * NAK_SPAN) / NAK_SPAN; // share of the nakshatra already passed
+  const lordIndex = nak % 9;
+  const years = VIMSHOTTARI[lordIndex][1];
+  const start = new Date(natalDate.getTime() - elapsed * years * VIMSHOTTARI_YEAR_DAYS * DAY_MS);
+  return { ayanamsa, moon, nakshatra: nak, pada: Math.floor(elapsed * 4) + 1, elapsed, lordIndex, start };
+}
+
+// Periods of one level. Mahadashas: parent = null (whole 120-year cycle from the
+// birth nakshatra's lord). Sub-periods start with the parent's own lord, in order,
+// each lasting parentLength × lordYears / 120.
+export function vimshottariPeriods(natalDate, parent = null) {
+  const s = vimshottariStart(natalDate);
+  const first = parent ? parent.lordIndex : s.lordIndex;
+  const start = parent ? parent.start.getTime() : s.start.getTime();
+  const totalMs = parent ? parent.end.getTime() - parent.start.getTime() : 120 * VIMSHOTTARI_YEAR_DAYS * DAY_MS;
+  const level = parent ? parent.level + 1 : 1;
+  const out = [];
+  let t = start;
+  for (let i = 0; i < 9; i++) {
+    const li = (first + i) % 9;
+    const len = totalMs * VIMSHOTTARI[li][1] / 120;
+    out.push({ level, lordIndex: li, lord: VIMSHOTTARI[li][0], path: [...(parent?.path ?? []), VIMSHOTTARI[li][0]], start: new Date(t), end: new Date(t + len) });
+    t += len;
+  }
+  return out;
+}
+
+// ── Vedic key dates of the year (a simple chain after Rath) ──────────────────
+// Sidereal (Traditional Lahiri) chart, whole signs. One sidereal solar year at
+// a time (the Sun back at its natal sidereal longitude). Rules used, nothing
+// else:
+//  * Sudarshana chakra (Rath, Crux §7.1): the year activates the sign k after
+//    the Lagna, the Moon and the Sun (k = completed years). Jupiter progresses
+//    one sign a year and Saturn one sign per 2½ years from their natal signs;
+//    natal planets they conjoin or aspect (Jupiter 5/7/9, Saturn 3/7/10).
+//  * Month: the Sun's transit through the trines of the Arudha Lagna — an
+//    adaptation of Rath's Rule 2 (Crux p.327), which is stated for the A8 in
+//    timing death, not for the AL.
+//  * Vimshottari antar- and pratyantardashas starting in the year.
+const VEDIC_PLANETS = ['Sun', 'Moon', 'Mars', 'Mercury', 'Jupiter', 'Venus', 'Saturn'];
+// Sign lords (Scorpio → Mars, Aquarius → Saturn; the co-lords Ketu/Rahu are not used).
+const VEDIC_LORDS = ['Mars', 'Venus', 'Mercury', 'Moon', 'Sun', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Saturn', 'Jupiter'];
+
+export function siderealLongitude(body, date) {
+  return ((eclipticOf(body, date).elon - trueChitraAyanamsa(date)) % 360 + 360) % 360;
+}
+
+export function siderealChart(date, latitude, longitude) {
+  const ay = trueChitraAyanamsa(date);
+  const sky = computeSkyState(date, latitude, longitude);
+  const norm = d => ((d % 360) + 360) % 360;
+  const lagna = norm(sky.asc.deg - ay);
+  const planets = {};
+  for (const key of VEDIC_PLANETS) planets[key] = norm(eclipticOf(PLANETS.find(p => p.key === key).body, date).elon - ay);
+  const lagnaSign = Math.floor(lagna / 30);
+  const lordSign = Math.floor(planets[VEDIC_LORDS[lagnaSign]] / 30);
+  // Arudha Lagna: as many signs from the lord as the lord is from the Lagna;
+  // if that is the Lagna or its 7th, take the 10th from it.
+  let al = (lordSign + (lordSign - lagnaSign + 12) % 12) % 12;
+  if (al === lagnaSign || al === (lagnaSign + 6) % 12) al = (al + 9) % 12;
+  return { ayanamsa: ay, lagna, lagnaSign, planets, arudhaLagna: al, lagnaLord: VEDIC_LORDS[lagnaSign] };
+}
+
+// k-th sidereal solar return (k = 0 is birth).
+export function siderealSolarReturn(natalDate, k) {
+  if (k <= 0) return natalDate;
+  const target = siderealLongitude(Astronomy.Body.Sun, natalDate);
+  const diff = t => ((siderealLongitude(Astronomy.Body.Sun, new Date(t)) - target + 540) % 360) - 180;
+  let lo = natalDate.getTime() + (k * 365.2564 - 3) * DAY_MS, hi = lo + 6 * DAY_MS;
+  for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; if (diff(m) < 0) lo = m; else hi = m; }
+  return new Date((lo + hi) / 2);
+}
+
+// Windows during which a body is in a sidereal sign within [from, to].
+function signWindows(body, sign, from, to, step = DAY_MS) {
+  const inSign = t => Math.floor(siderealLongitude(body, new Date(t)) / 30) === sign;
+  const out = [];
+  let start = inSign(from.getTime()) ? from.getTime() : null;
+  const edge = (a, b) => { for (let i = 0; i < 40; i++) { const m = (a + b) / 2; if (inSign(m) === inSign(a)) a = m; else b = m; } return (a + b) / 2; };
+  for (let t = from.getTime(); t < to.getTime(); t += step) {
+    const t2 = Math.min(t + step, to.getTime());
+    if (inSign(t) !== inSign(t2)) {
+      const e = edge(t, t2);
+      if (inSign(t2)) start = e; else if (start != null) { out.push({ start: new Date(start), end: new Date(e) }); start = null; }
+    }
+  }
+  if (start != null) out.push({ start: new Date(start), end: to });
+  return out;
+}
+
+// Dates the sidereal Sun enters / leaves a sign within [from, to].
+function sunInSign(sign, from, to) {
+  const lonAt = t => siderealLongitude(Astronomy.Body.Sun, new Date(t));
+  const inSign = t => Math.floor(lonAt(t) / 30) === sign;
+  const out = [];
+  let t = from.getTime(), start = inSign(t) ? t : null;
+  const step = DAY_MS;
+  const edge = (a, b) => { for (let i = 0; i < 40; i++) { const m = (a + b) / 2; if (inSign(m) === inSign(a)) a = m; else b = m; } return (a + b) / 2; };
+  for (; t < to.getTime(); t += step) {
+    const t2 = Math.min(t + step, to.getTime());
+    if (inSign(t) !== inSign(t2)) {
+      const e = edge(t, t2);
+      if (inSign(t2)) start = e; else { out.push({ start: new Date(start), end: new Date(e) }); start = null; }
+    }
+  }
+  if (start != null) out.push({ start: new Date(start), end: to });
+  return out;
+}
+
+export function computeVedicKeyDates(natalDate, latitude, longitude, targetDate) {
+  const natal = siderealChart(natalDate, latitude, longitude);
+  let k = Math.max(0, Math.floor((targetDate - natalDate) / (365.2564 * DAY_MS)));
+  while (k > 0 && siderealSolarReturn(natalDate, k) > targetDate) k--;
+  while (siderealSolarReturn(natalDate, k + 1) <= targetDate) k++;
+  const yearStart = siderealSolarReturn(natalDate, k), yearEnd = siderealSolarReturn(natalDate, k + 1);
+  const signOf = d => Math.floor(d / 30);
+
+  const sudarshana = [['Lagna', natal.lagnaSign], ['Moon', signOf(natal.planets.Moon)], ['Sun', signOf(natal.planets.Sun)]]
+    .map(([from, base]) => ({ from, sign: (base + k) % 12, house: (k % 12) + 1 }));
+  // Progressed Jupiter (1 sign/year) and Saturn (1 sign per 2½ years) and the natal planets they touch.
+  const ASPECTS = { Jupiter: [0, 4, 6, 8], Saturn: [0, 2, 6, 9] };
+  const progressed = [['Jupiter', signOf(natal.planets.Jupiter) + k], ['Saturn', signOf(natal.planets.Saturn) + Math.floor(k / 2.5)]].map(([key, s]) => {
+    const sign = s % 12;
+    const touched = VEDIC_PLANETS.filter(p => p !== key && ASPECTS[key].includes((signOf(natal.planets[p]) - sign + 12) % 12))
+      .map(p => ({ planet: p, how: (signOf(natal.planets[p]) - sign + 12) % 12 === 0 ? 'conjoins' : 'aspects' }));
+    const lagnaTouched = ASPECTS[key].includes((natal.lagnaSign - sign + 12) % 12);
+    return { planet: key, sign, house: (sign - natal.lagnaSign + 12) % 12 + 1, touched, lagnaTouched };
+  });
+
+  // Rule 2: the Sun in the trines of the Arudha Lagna.
+  const trines = [0, 4, 8].map(o => (natal.arudhaLagna + o) % 12);
+  const sunWindows = trines.flatMap(sign => sunInSign(sign, yearStart, yearEnd).map(w => ({ ...w, sign })))
+    .sort((a, b) => a.start - b.start);
+
+  // Vimshottari antar- and pratyantardashas starting in the year.
+  const dashas = [];
+  const overlaps = p => p.end > yearStart && p.start < yearEnd;
+  for (const md of vimshottariPeriods(natalDate).filter(overlaps))
+    for (const ad of vimshottariPeriods(natalDate, md).filter(overlaps)) {
+      if (ad.start >= yearStart) dashas.push(ad);
+      for (const pd of vimshottariPeriods(natalDate, ad).filter(overlaps)) if (pd.start >= yearStart && pd.start.getTime() !== ad.start.getTime()) dashas.push(pd);
+    }
+  const running = vimshottariPeriods(natalDate).find(p => p.start <= yearStart && yearStart < p.end);
+
+  // Sudarshana months (Crux §7.1: antardasas one month per house): the year cut
+  // into twelve from the return, month m activating the sign m after the year's
+  // sign from the Lagna, Moon and Sun.
+  const monthMs = (yearEnd - yearStart) / 12;
+  const sudarshanaMonths = Array.from({ length: 12 }, (_, m) => ({
+    start: new Date(yearStart.getTime() + m * monthMs), end: new Date(yearStart.getTime() + (m + 1) * monthMs),
+    house: ((k + m) % 12) + 1, signs: sudarshana.map(x => ({ from: x.from, sign: (x.sign + m) % 12 })),
+  }));
+
+  // Jupiter and Saturn by transit (sidereal): sign ingresses and stations.
+  const transits = [];
+  for (const key of ['Jupiter', 'Saturn']) {
+    const body = PLANETS.find(p => p.key === key).body;
+    const lonAt = t => siderealLongitude(body, new Date(t));
+    const speed = t => ((lonAt(t + DAY_MS / 2) - lonAt(t - DAY_MS / 2) + 540) % 360) - 180;
+    const bisect = (lo, hi, f) => { const flo = f(lo) > 0; for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if ((f(m) > 0) === flo) lo = m; else hi = m; } return new Date((lo + hi) / 2); };
+    for (let t = yearStart.getTime(); t < yearEnd.getTime(); t += DAY_MS) {
+      const t2 = Math.min(t + DAY_MS, yearEnd.getTime());
+      const s1 = Math.floor(lonAt(t) / 30), s2 = Math.floor(lonAt(t2) / 30);
+      if (s1 !== s2) {
+        const edge = (s2 === (s1 + 1) % 12 ? s2 : s1) * 30;
+        transits.push({ planet: key, event: 'enters', sign: s2, retro: s2 !== (s1 + 1) % 12, date: bisect(t, t2, x => ((lonAt(x) - edge + 540) % 360) - 180) });
+      }
+      const v1 = speed(t), v2 = speed(t2);
+      if ((v1 > 0) !== (v2 > 0)) { const when = bisect(t, t2, speed); transits.push({ planet: key, event: v1 > 0 ? 'stations retrograde' : 'stations direct', sign: Math.floor(lonAt(when.getTime()) / 30), date: when }); }
+    }
+  }
+
+  // Chandrashtama (Crux p.251): the Moon in the 8th sign from the natal Moon.
+  const moon8 = (Math.floor(natal.planets.Moon / 30) + 7) % 12;
+  const moonDays = signWindows(Astronomy.Body.Moon, moon8, yearStart, yearEnd, 3 * 3600000);
+
+  return { k, yearStart, yearEnd, natal, sudarshana, progressed, trines, sunWindows, dashas, running, sudarshanaMonths, transits, moon8, moonDays };
+}
+
+// The sidereal Sun entering the Arudha Lagna's trines in [from, to] — the
+// start dates of the "month" windows in computeVedicKeyDates.
+export function vedicSunIngresses(natalDate, latitude, longitude, from, to) {
+  const natal = siderealChart(natalDate, latitude, longitude);
+  const out = [];
+  for (const o of [0, 4, 8]) {
+    const sign = (natal.arudhaLagna + o) % 12;
+    for (const w of sunInSign(sign, new Date(from.getTime() - 40 * DAY_MS), to)) {
+      if (w.start >= from && w.start <= to) out.push({ date: w.start, sign, onAL: o === 0 });
+    }
+  }
+  return out.sort((a, b) => a.date - b.date);
+}
+
+// ── Narayana dasha (Sanjay Rath, "Narayana Dasa", ch.2–3) ─────────────────────
+// Sign-based phalita dasha. Sidereal (Traditional Lahiri), years of 365.2564
+// days, matched to vedic-horo.com's tables for three test charts (every
+// mahadasha and antardasha of two cycles). Rules, in Rath's order:
+//  * Start: the stronger of the Lagna and the 7th.
+//  * Order: movable start → consecutive signs; fixed → every 6th sign; dual →
+//    the sign and its trines, then the 10th and its trines, and so on. Zodiacal
+//    if the 9th from the start is odd-footed (Aries–Gemini, Libra–Sagittarius),
+//    else reverse. Ketu in the start sign reverses the direction; Saturn there
+//    makes it plain zodiacal (consecutive signs).
+//  * Length: signs from the sign to its lord (zodiacal for odd-footed signs,
+//    reverse for even-footed) minus one; +1 if the lord is exalted, −1 if
+//    debilitated (not for Rahu/Ketu, as vedic-horo.com does it); lord in the
+//    sign itself → 12; at most 12. Scorpio (Mars/Ketu)
+//    and Aquarius (Saturn/Rahu) by BPHS 46.158–163. Second cycle: 12 − first.
+//  * Antardashas: twelve equal parts, from the sign holding the lord of the
+//    stronger of the dasha sign and its 7th; zodiacal if that sign is odd,
+//    reverse if even; Ketu in the stronger sign reverses it, Saturn there makes
+//    it zodiacal.
+//  * Strength of two signs: more planets (Rahu/Ketu counted); then the sign
+//    joined or aspected (sign aspects) by more of Mercury, Jupiter and its lord;
+//    then exalted/own-sign planets; then dual > fixed > movable; then the lord
+//    with the higher degree in its sign; then the longer dasha.
+const N_EXALT = { Sun: 0, Moon: 1, Mars: 9, Mercury: 5, Jupiter: 3, Venus: 11, Saturn: 6, Rahu: 2, Ketu: 8 };
+const N_DEBIL = { Sun: 6, Moon: 7, Mars: 3, Mercury: 11, Jupiter: 9, Venus: 5, Saturn: 0, Rahu: 8, Ketu: 2 };
+const N_OWN = { Sun: [4], Moon: [3], Mars: [0, 7], Mercury: [2, 5], Jupiter: [8, 11], Venus: [1, 6], Saturn: [9, 10], Rahu: [10], Ketu: [7] };
+const N_LORDS = [['Mars'], ['Venus'], ['Mercury'], ['Moon'], ['Sun'], ['Mercury'], ['Venus'], ['Mars', 'Ketu'], ['Jupiter'], ['Saturn'], ['Saturn', 'Rahu'], ['Jupiter']];
+const oddFooted = s => [0, 1, 2, 6, 7, 8].includes(s);
+const quality = s => s % 3; // 0 movable, 1 fixed, 2 dual
+
+// True (osculating) lunar node, sidereal; Ketu opposite.
+function siderealTrueNode(date) {
+  const st = Astronomy.GeoMoonState(date), rot = Astronomy.Rotation_EQJ_ECT(date);
+  const p = Astronomy.RotateVector(rot, new Astronomy.Vector(st.x, st.y, st.z, st.t));
+  const v = Astronomy.RotateVector(rot, new Astronomy.Vector(st.vx, st.vy, st.vz, st.t));
+  const hx = p.y * v.z - p.z * v.y, hy = p.z * v.x - p.x * v.z;
+  const node = Math.atan2(hx, -hy) * 180 / Math.PI;
+  return ((node - trueChitraAyanamsa(date)) % 360 + 720) % 360;
+}
+
+// Sign aspects (rasi drishti): movable ↔ fixed except the adjacent one; dual ↔ dual.
+function signAspects(a, b) {
+  if (a === b) return false;
+  const qa = quality(a), qb = quality(b);
+  if (qa === 2) return qb === 2;
+  if (qa === 0) return qb === 1 && b !== (a + 1) % 12;
+  return qb === 0 && b !== (a + 11) % 12;
+}
+
+function narayanaContext(natalDate) {
+  const ay = trueChitraAyanamsa(natalDate);
+  const lon = {};
+  for (const key of VEDIC_PLANETS) lon[key] = ((eclipticOf(PLANETS.find(p => p.key === key).body, natalDate).elon - ay) % 360 + 360) % 360;
+  lon.Rahu = siderealTrueNode(natalDate);
+  lon.Ketu = (lon.Rahu + 180) % 360;
+  const sign = Object.fromEntries(Object.entries(lon).map(([k, v]) => [k, Math.floor(v / 30)]));
+  const inSign = s => Object.keys(sign).filter(k => sign[k] === s);
+  const dignity = k => (sign[k] === N_EXALT[k] ? 2 : N_OWN[k].includes(sign[k]) ? 1 : 0);
+  const degree = k => (k === 'Rahu' || k === 'Ketu' ? 30 - lon[k] % 30 : lon[k] % 30);
+  return { lon, sign, inSign, dignity, degree };
+}
+
+function narayanaPeriodYears(s, ctx, strongerSign) {
+  const count = target => (oddFooted(s) ? (target - s + 12) % 12 : (s - target + 12) % 12) + 1;
+  const fromLord = k => {
+    if (ctx.sign[k] === s) return 12;
+    let y = count(ctx.sign[k]) - 1;
+    // Exaltation/debility for the seven planets only: vedic-horo.com gives Rahu in
+    // Gemini no extra year (Rath's book would add one), and we follow the site.
+    if (k !== 'Rahu' && k !== 'Ketu') { if (ctx.sign[k] === N_EXALT[k]) y += 1; else if (ctx.sign[k] === N_DEBIL[k]) y -= 1; }
+    return Math.max(0, Math.min(12, y));
+  };
+  const lords = N_LORDS[s];
+  if (lords.length === 1) return { years: fromLord(lords[0]), lord: lords[0] };
+  const [a, b] = lords, inA = ctx.sign[a] === s, inB = ctx.sign[b] === s;
+  if (inA && inB) return { years: 12, lord: a };
+  if (ctx.sign[a] === ctx.sign[b]) return { years: fromLord(a), lord: a };
+  if (inA) return { years: fromLord(b), lord: b };
+  if (inB) return { years: fromLord(a), lord: a };
+  const win = strongerSign(ctx.sign[a], ctx.sign[b], true);
+  if (win === ctx.sign[a] && win !== ctx.sign[b]) return { years: fromLord(a), lord: a };
+  if (win === ctx.sign[b] && win !== ctx.sign[a]) return { years: fromLord(b), lord: b };
+  return fromLord(a) >= fromLord(b) ? { years: fromLord(a), lord: a } : { years: fromLord(b), lord: b };
+}
+
+function makeStronger(ctx) {
+  const lordOf = s => N_LORDS[s][0];
+  const stronger = (s1, s2, forLords = false) => {
+    const n1 = ctx.inSign(s1).length, n2 = ctx.inSign(s2).length;
+    if (n1 !== n2) return n1 > n2 ? s1 : s2;
+    const second = s => ['Mercury', 'Jupiter', ...N_LORDS[s]].filter((k, i, arr) => arr.indexOf(k) === i)
+      .filter(k => ctx.sign[k] === s || signAspects(ctx.sign[k], s)).length;
+    const a1 = second(s1), a2 = second(s2);
+    if (a1 !== a2) return a1 > a2 ? s1 : s2;
+    const dig = s => ctx.inSign(s).reduce((m, k) => Math.max(m, ctx.dignity(k)), 0);
+    const d1 = dig(s1), d2 = dig(s2);
+    if (d1 !== d2) return d1 > d2 ? s1 : s2;
+    const q = s => [0, 1, 2][quality(s)];
+    if (q(s1) !== q(s2)) return q(s1) > q(s2) ? s1 : s2;
+    const deg = s => Math.max(...N_LORDS[s].map(k => ctx.degree(k)));
+    if (deg(s1) !== deg(s2)) return deg(s1) > deg(s2) ? s1 : s2;
+    if (forLords) return null;
+    return narayanaPeriodYears(s1, ctx, stronger).years >= narayanaPeriodYears(s2, ctx, stronger).years ? s1 : s2;
+  };
+  return { stronger, lordOf };
+}
+
+// Sign holding the (stronger) lord of a sign.
+function lordSignOf(s, ctx, stronger) {
+  const lords = N_LORDS[s];
+  if (lords.length === 1) return ctx.sign[lords[0]];
+  return ctx.sign[narayanaPeriodYears(s, ctx, stronger).lord];
+}
+
+// Order of the 12 signs from `start` for the mahadashas.
+function narayanaOrder(start, ctx) {
+  const has = (k, s) => ctx.sign[k] === s;
+  if (has('Saturn', start)) return Array.from({ length: 12 }, (_, i) => (start + i) % 12);
+  let dir = oddFooted((start + 8) % 12) ? 1 : -1;
+  if (has('Ketu', start)) dir = -dir;
+  const q = quality(start), out = [];
+  if (q === 0) for (let i = 0; i < 12; i++) out.push((start + dir * i + 120) % 12);
+  else if (q === 1) for (let i = 0; i < 12; i++) out.push((start + dir * 5 * i + 120) % 12);
+  else for (let g = 0; g < 4; g++) { const k = (start + dir * 9 * g + 120) % 12; for (const t of [0, 4, 8]) out.push((k + dir * t + 120) % 12); }
+  return out;
+}
+
+function narayanaSubOrder(s, ctx, stronger) {
+  const base = stronger(s, (s + 6) % 12);
+  const first = lordSignOf(base, ctx, stronger);
+  let dir = first % 2 === 0 ? 1 : -1; // index 0 = Aries (odd sign)
+  if (ctx.sign.Ketu === base) dir = -dir;
+  if (ctx.sign.Saturn === base) dir = 1;
+  return Array.from({ length: 12 }, (_, i) => (first + dir * i + 120) % 12);
+}
+
+// All Narayana periods to `levels` deep (1 = mahadashas). Returns mahadashas,
+// each with .subs (antardashas), each with .subs (pratyantardashas) if levels ≥ 3.
+export function computeNarayanaDasha(natalDate, latitude, longitude, maxYears = 120) {
+  const ctx = narayanaContext(natalDate);
+  const { stronger } = makeStronger(ctx);
+  const chart = siderealChart(natalDate, latitude, longitude);
+  const lagna = chart.lagnaSign;
+  const start = stronger(lagna, (lagna + 6) % 12);
+  const order = narayanaOrder(start, ctx);
+  const first = Object.fromEntries(order.map(s => [s, narayanaPeriodYears(s, ctx, stronger).years]));
+  const yearMs = 365.2564 * DAY_MS;
+  const mds = [];
+  let t = natalDate.getTime();
+  for (let cycle = 0; cycle < 3 && t < natalDate.getTime() + maxYears * yearMs; cycle++) {
+    for (const s of order) {
+      const years = cycle === 0 ? first[s] : cycle === 1 ? 12 - first[s] : first[s];
+      if (years <= 0) continue;
+      mds.push({ level: 1, sign: s, path: [s], years, start: new Date(t), end: new Date(t + years * yearMs) });
+      t += years * yearMs;
+    }
+  }
+  const subs = p => {
+    const len = (p.end - p.start) / 12;
+    return narayanaSubOrder(p.sign, ctx, stronger).map((s, i) => ({
+      level: p.level + 1, sign: s, path: [...p.path, s], start: new Date(p.start.getTime() + i * len), end: new Date(p.start.getTime() + (i + 1) * len),
+    }));
+  };
+  return { start, order, firstCycle: first, ctx, mahadashas: mds, subperiods: subs };
+}
