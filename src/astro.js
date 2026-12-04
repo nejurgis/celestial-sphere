@@ -2209,6 +2209,61 @@ export function astroMapParans({ gst, points }, maxLat = 80) {
   return out;
 }
 
+// Local space (Michael Erlewine; Astro Gold's "planetary directions"): each
+// body's compass bearing (azimuth) from the birthplace at the birth moment,
+// extended as a great circle round the Earth. The first half (distance
+// 0–180°) runs toward the planet, the second half back from the antipode on
+// the opposite bearing. Topocentric, no refraction (it does not change the
+// azimuth). Ecliptic points (Node, Lilith, Fortune) use their zodiac degree.
+const EARTH_KM = 6371.0;
+export function localSpaceLines(natalDate, lat, lon, keys, extra = {}, step = 1) {
+  const observer = makeObserver(lat, lon), d2r = Math.PI / 180, out = [];
+  const bodies = [...PLANETS, ...OUTER_PLANETS].filter(p => keys.includes(p.key));
+  const dirs = bodies.map(p => { const eq = equatorialOf(p.body, natalDate, observer); return { key: p.key, ...horizonOfAirless(natalDate, observer, eq.ra, eq.dec) }; });
+  for (const [key, elon] of Object.entries(extra)) {
+    const eq = eclipticPointToEquatorial(elon, 0, natalDate);
+    dirs.push({ key, ...horizonOfAirless(natalDate, observer, eq.ra, eq.dec) });
+  }
+  const p1 = lat * d2r, l1 = lon * d2r;
+  for (const { key, azimuth, altitude } of dirs) {
+    const th = azimuth * d2r, segments = []; let seg = [], half = 0;
+    for (let d = 0; d <= 360 + 1e-9; d += step) {
+      const dr = d * d2r;
+      const p2 = Math.asin(Math.sin(p1) * Math.cos(dr) + Math.cos(p1) * Math.sin(dr) * Math.cos(th));
+      const l2 = l1 + Math.atan2(Math.sin(th) * Math.sin(dr) * Math.cos(p1), Math.cos(dr) - Math.sin(p1) * Math.sin(p2));
+      const pt = [norm180(l2 / d2r), p2 / d2r];
+      if (seg.length && (Math.abs(pt[0] - seg[seg.length - 1][0]) > 180 || (half === 0 && d > 180))) {
+        // Split at the antimeridian, and at the antipode (toward / away halves).
+        if (Math.abs(pt[0] - seg[seg.length - 1][0]) <= 180) seg.push(pt);
+        if (seg.length > 1) segments.push({ half, pts: seg });
+        seg = [];
+        if (d > 180) half = 1;
+      }
+      seg.push(pt);
+    }
+    if (seg.length > 1) segments.push({ half, pts: seg });
+    out.push({ key, azimuth, altitude, segments });
+  }
+  return out;
+}
+// Bearing (deg from north, clockwise) and great-circle distance (km) from one
+// place to another, and how far (km) a place lies from a local space line.
+export function bearingDistance(lat1, lon1, lat2, lon2) {
+  const d2r = Math.PI / 180, p1 = lat1 * d2r, p2 = lat2 * d2r, dl = (lon2 - lon1) * d2r;
+  const y = Math.sin(dl) * Math.cos(p2), x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
+  const c = Math.sin(p1) * Math.sin(p2) + Math.cos(p1) * Math.cos(p2) * Math.cos(dl);
+  return { bearing: (Math.atan2(y, x) / d2r + 360) % 360, km: Math.acos(Math.max(-1, Math.min(1, c))) * EARTH_KM };
+}
+export function localSpaceDistances(lines, lat0, lon0, lat, lon) {
+  const { bearing, km } = bearingDistance(lat0, lon0, lat, lon), d13 = km / EARTH_KM, d2r = Math.PI / 180;
+  return lines.map(l => {
+    const dth = (bearing - l.azimuth) * d2r;
+    const xt = Math.asin(Math.sin(d13) * Math.sin(dth)); // cross-track, radians
+    const along = Math.atan2(Math.sin(d13) * Math.cos(dth), Math.cos(d13)); // + toward the planet
+    return { key: l.key, azimuth: l.azimuth, km: Math.abs(xt) * EARTH_KM, toward: along >= 0 };
+  }).sort((a, b) => a.km - b.km);
+}
+
 // The relocated chart (Davis's "original technique"; Brett's "crown jewel"):
 // the birth moment cast for another place. Angles, Regiomontanus and
 // whole-sign houses of each planet and of the natal Fortune, plus Placidus

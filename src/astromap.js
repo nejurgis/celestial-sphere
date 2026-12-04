@@ -9,7 +9,8 @@
 import {
   astroMapPoints, astroMapLines, astroMapDistances, astroMapParans, relocatedChart,
   astroMapWeights, astroMapScore, BEST_PLACE_FOCUS, formatEclipticDegree,
-  astroMapAspectPoints, ACG_ASPECTS,
+  astroMapAspectPoints, ACG_ASPECTS, localSpaceLines, localSpaceDistances, bearingDistance,
+  tropicalTrueNode, meanLilith,
 } from './astro.js';
 import { WORLD_CITIES } from './world-cities.js';
 import { MAP_CITIES } from './map-cities.js';
@@ -57,7 +58,7 @@ const paranText = (x, g) => paranEnds(x).map(e => `<span style="color:${ACG_COLO
 const paranPlain = x => paranEnds(x).map(e => `${e.key} ${ANGLE_NAME[e.angle]}`).join(' × ');
 const xy = ([lon, lat]) => `${(lon + 180).toFixed(2)},${(85 - lat).toFixed(2)}`;
 
-const state = { focus: 'overall', orbKm: 500, parans: true, paranLat: false, outer: true, cities: true, zodiaco: false, nodes: false, houses: 'placidus', aspects: 'off', place: null, view: { x: 0, y: 0, w: W, h: H } };
+const state = { focus: 'overall', orbKm: 500, parans: true, paranLat: false, outer: true, cities: true, zodiaco: false, nodes: false, houses: 'placidus', aspects: 'off', localSpace: false, place: null, view: { x: 0, y: 0, w: W, h: H } };
 
 export async function openAstroMap(args) {
   const { panel, titleEl, bodyEl, natalDate, natalLat, natalLon, fortuneElon, glyph } = args;
@@ -67,6 +68,13 @@ export async function openAstroMap(args) {
   const aspKeys = state.aspects === 'off' ? [] : state.aspects === 'all' ? ASP_BODIES.filter(k => state.outer || !OUTER.has(k)) : [state.aspects];
   const aspMap = astroMapAspectPoints(natalDate, aspKeys, { zodiaco: state.zodiaco });
   const aspLines = astroMapLines(aspMap);
+  // Local space: great circles from the birthplace along each body's bearing.
+  const lsKeys = [...ASP_BODIES.filter(k => state.outer || !OUTER.has(k))];
+  const lsExtra = state.nodes ? { Node: tropicalTrueNode(natalDate), Lilith: meanLilith(natalDate) } : {};
+  if (fortuneElon != null) lsExtra.Fortune = fortuneElon;
+  const lsLines = state.localSpace ? localSpaceLines(natalDate, natalLat, natalLon, lsKeys, lsExtra) : [];
+  const compass = az => ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'][Math.round(az / 22.5) % 16];
+  const lsName = l => `${l.key} local space — bearing ${l.azimuth.toFixed(1)}° (${compass(l.azimuth)}) from the birthplace`;
   const aspName = (key, asp, angle) => `${key} ${ASP_GLYPH[asp]} ${ANGLE_NAME[angle]}`;
   const parans = astroMapParans(map);
   const { weights, notes, isDay } = astroMapWeights(natalDate, natalLat, natalLon);
@@ -82,6 +90,8 @@ export async function openAstroMap(args) {
     `<polyline class="am-line" data-key="${l.key}" data-angle="${l.angle}" points="${s.map(xy).join(' ')}" stroke="${ACG_COLORS[l.key]}" stroke-dasharray="${DASH[l.angle]}"><title>${l.key} ${l.angle}</title></polyline>`).join('')).join('');
   const aspSvg = aspLines.map(l => l.segments.map(s =>
     `<polyline class="am-line am-aspline" data-key="${l.key}" data-angle="${l.angle}" data-asp="${l.asp}" points="${s.map(xy).join(' ')}" stroke="${ACG_COLORS[l.key]}" stroke-dasharray="${DASH[l.angle]}"><title>${aspName(l.key, l.asp, l.angle)}</title></polyline>`).join('')).join('');
+  const lsSvg = lsLines.map(l => l.segments.map(sg =>
+    `<polyline class="am-lsline${sg.half ? ' am-ls-back' : ''}" data-key="${l.key}" points="${sg.pts.map(xy).join(' ')}" stroke="${ACG_COLORS[l.key]}"><title>${lsName(l)}${sg.half ? ' (back half, past the antipode)' : ''}</title></polyline>`).join('')).join('');
   const paranSvg = parans.map(p => `<circle class="am-paran" cx="${(p.lon + 180).toFixed(2)}" cy="${(85 - p.lat).toFixed(2)}" r="0.9"><title>${paranPlain(p)} — latitude ${p.lat.toFixed(1)}°</title></circle>`).join('');
 
   bodyEl.innerHTML = `<div class="am-root">
@@ -95,6 +105,7 @@ export async function openAstroMap(args) {
       <label title="In zodiaco: lines where each planet's zodiac degree is on the angle, matching the relocated chart. Off (in mundo): where the planet itself rises, sets or culminates"><input class="am-zod-tg" type="checkbox"${state.zodiaco ? ' checked' : ''}> In zodiaco</label>
       <label title="House system of the relocated chart">Houses <select class="am-houses"><option value="placidus"${state.houses === 'placidus' ? ' selected' : ''}>Placidus</option><option value="regio"${state.houses === 'regio' ? ' selected' : ''}>Regiomontanus</option></select></label>
       <label title="Aspect lines as Astro Gold draws them: where a point sextile, square or trine the planet (keeping its latitude; in zodiaco without it) is on an angle">Aspects <select class="am-aspects"><option value="off">Off</option>${ASP_BODIES.filter(k => state.outer || !OUTER.has(k)).map(k => `<option value="${k}"${state.aspects === k ? ' selected' : ''}>${g(k)} ${k}</option>`).join('')}<option value="all"${state.aspects === 'all' ? ' selected' : ''}>All</option></select></label>
+      <label title="Local space (Astro Gold's planetary directions): each planet's compass bearing from the birthplace at birth, drawn as a great circle round the Earth"><input class="am-ls-tg" type="checkbox"${state.localSpace ? ' checked' : ''}> Local space</label>
       <label title="Capitals and big cities; more appear as you zoom in"><input class="am-cities-tg" type="checkbox"${state.cities ? ' checked' : ''}> Cities</label>
       <button type="button" class="ghost-btn am-reset" title="Whole world">⤢</button>
     </div>
@@ -106,13 +117,14 @@ export async function openAstroMap(args) {
       <g class="am-paran-lats"${state.paranLat ? '' : ' style="display:none"'}>${parans.map(p => `<line x1="0" x2="${W}" y1="${(85 - p.lat).toFixed(2)}" y2="${(85 - p.lat).toFixed(2)}" stroke="${ACG_COLORS[paranEnds(p)[0].key]}"><title>${paranPlain(p)} — latitude ${p.lat.toFixed(1)}°</title></line>`).join('')}</g>
       <g class="am-parans"${state.parans ? '' : ' style="display:none"'}>${paranSvg}</g>
       <g class="am-paran-sel"></g>
+      <g class="am-lslines">${lsSvg}</g>
       <g class="am-asplines">${aspSvg}</g>
       <g class="am-lines">${lineSvg}</g>
       <circle class="am-natal" cx="${natalLon + 180}" cy="${85 - natalLat}" r="1.3"><title>Birthplace</title></circle>
       <g class="am-best-marks"></g>
       <g class="am-sel"></g>
     </svg><svg class="am-badges"></svg></div>
-    <div class="am-legend">${Object.entries(ACG_COLORS).filter(([k]) => (state.outer || !OUTER.has(k)) && (state.nodes || !NODES.has(k))).map(([k, c]) => `<span><i style="background:${c}"></i>${g(k)} ${k}</span>`).join('')}<span class="am-key">— MC · - - IC · — rising · ··· setting · ● paran · ○ birthplace</span></div>
+    <div class="am-legend">${Object.entries(ACG_COLORS).filter(([k]) => (state.outer || !OUTER.has(k)) && (state.nodes || !NODES.has(k))).map(([k, c]) => `<span><i style="background:${c}"></i>${g(k)} ${k}</span>`).join('')}<span class="am-key">— MC · - - IC · — rising · ··· setting${state.localSpace ? ' · -·- local space' : ''} · ● paran · ○ birthplace</span></div>
     <div class="am-best"></div>
     <div class="am-info"><div class="yv-note">Click the map or search a place. Scroll to zoom, drag to pan.</div></div>
     <div class="yv-note">Astrocartography after Jim Lewis, read with Martin Davis (<i>Astrolocality Astrology</i>) and Gemini Brett. Lines are <i>${state.zodiaco ? 'in zodiaco' : 'in mundo'}</i>: where each natal planet${state.zodiaco ? '\'s zodiac degree (its ecliptic longitude, latitude ignored)' : ' (geocentric)'} and the Lot of Fortune were culminating (MC, solid), anticulminating (IC, dashed), rising (solid curve) or setting (dotted) at the birth moment. Brett asks to check both: <i>in mundo</i> is where the planet physically rises (the "earthly" view), <i>in zodiaco</i> matches the relocated chart's angles exactly (the "spiritual" view); they differ by the planet's ecliptic latitude, most for the Moon, Venus and Pluto. The North Node and Lilith (mean) have no latitude, so their lines are the same either way. <b>Side</b>: west of a line the planet has not yet reached that angle — angular (MC 10th, IC 4th, rising 1st, setting 7th); east of it the planet has just passed it — cadent (9th, 3rd, 12th, 6th) (Davis p.43). <b>Orb</b> has no standard: Lewis used 300–700 miles; Davis calls it personal choice; Brett asks how angular the planet is in the relocated chart — so the relocated chart (Davis's original technique, Brett's "crown jewel") is shown beside the lines; its houses are <i>in zodiaco</i> (by ecliptic degree), which can differ from the line's side for a planet with latitude, the Moon especially. <b>Parans</b> (Rob Hand; Davis pp.36–38): two planets angular at once — one on the meridian while the other rises or sets, or both on the horizon. Davis finds the crossing itself strongest but holds that the whole latitude is affected (orb ±1°), so the parans on the chosen place's latitude are drawn across the map; <i>Paran latitudes</i> draws them all. Brett finds the lines themselves more reliable than distant paran latitudes.</div>
@@ -133,8 +145,8 @@ export async function openAstroMap(args) {
     const edges = { top: [], bottom: [], left: [], right: [] };
     const inside = (x, y) => x > v.x + 1e-6 && x < v.x + v.w - 1e-6 && y > v.y + 1e-6 && y < v.y + v.h - 1e-6;
     const side = (x, y) => { const d = [['left', Math.abs(x - v.x)], ['right', Math.abs(x - v.x - v.w)], ['top', Math.abs(y - v.y)], ['bottom', Math.abs(y - v.y - v.h)]]; return d.sort((a, b) => a[1] - b[1])[0][0]; };
-    for (const l of [...lines, ...aspLines]) for (const seg of l.segments) {
-      const pts = seg.map(([lo, la]) => [lo + 180, 85 - la]);
+    for (const l of [...lines, ...aspLines, ...lsLines]) for (const seg of l.segments) {
+      const pts = (seg.pts ?? seg).map(([lo, la]) => [lo + 180, 85 - la]);
       const hits = [];
       for (let i = 1; i < pts.length; i++) {
         const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], dx = x1 - x0, dy = y1 - y0;
@@ -150,7 +162,7 @@ export async function openAstroMap(args) {
       const seen = [];
       for (const [x, y] of hits) {
         if (seen.some(([a, b]) => Math.abs(a - x) < 1e-3 && Math.abs(b - y) < 1e-3)) continue; seen.push([x, y]);
-        const e = side(x, y); edges[e].push({ pos: e === 'top' || e === 'bottom' ? sx(x) : sy(y), keys: [l.key], asp: l.asp, title: l.asp ? aspName(l.key, l.asp, l.angle) : `${l.key} ${ANGLE_NAME[l.angle]}` });
+        const e = side(x, y); edges[e].push({ pos: e === 'top' || e === 'bottom' ? sx(x) : sy(y), keys: [l.key], asp: l.asp, ls: l.azimuth != null, title: l.azimuth != null ? lsName(l) : l.asp ? aspName(l.key, l.asp, l.angle) : `${l.key} ${ANGLE_NAME[l.angle]}` });
       }
     }
     const latsShown = [...(state.paranLat ? parans : []), ...(state.parans && state.place ? parans.filter(x => Math.abs(x.lat - state.place.lat) <= 1) : [])];
@@ -218,7 +230,7 @@ export async function openAstroMap(args) {
   function render() {
     const sel = bodyEl.querySelector('.am-sel');
     const p = state.place;
-    bodyEl.querySelectorAll('.am-line').forEach(el => el.classList.remove('am-near'));
+    bodyEl.querySelectorAll('.am-line, .am-lsline').forEach(el => el.classList.remove('am-near'));
     drawBadges();
     if (!p) { sel.innerHTML = ''; bodyEl.querySelector('.am-paran-sel').innerHTML = ''; return; }
     sel.innerHTML = `<circle cx="${p.lon + 180}" cy="${85 - p.lat}" r="1.4" class="am-place"/>`;
@@ -229,6 +241,10 @@ export async function openAstroMap(args) {
     const nearAsp = aspLines.length ? astroMapDistances(aspMap, p.lat, p.lon).filter(d => d.km <= state.orbKm) : [];
     nearAsp.forEach(d => bodyEl.querySelectorAll(`.am-aspline[data-key="${d.key}"][data-angle="${d.angle}"][data-asp="${d.asp}"]`).forEach(el => el.classList.add('am-near')));
     const aspRows = nearAsp.map(d => `<tr><td><span style="color:${ACG_COLORS[d.key]}">${g(d.key)}</span> ${ASP_GLYPH[d.asp]} ${d.key} · ${angleName[d.angle]}</td><td>${Math.round(d.km)} km</td><td>${d.side}</td></tr>`).join('');
+    const lsNear = lsLines.length ? localSpaceDistances(lsLines, natalLat, natalLon, p.lat, p.lon).filter(d => d.km <= state.orbKm) : [];
+    lsNear.forEach(d => bodyEl.querySelectorAll(`.am-lsline[data-key="${d.key}"]`).forEach(el => el.classList.add('am-near')));
+    const bd = bearingDistance(natalLat, natalLon, p.lat, p.lon);
+    const lsRows = lsNear.map(d => `<tr><td><span style="color:${ACG_COLORS[d.key]}">${g(d.key)}</span> ${d.key} · ${d.azimuth.toFixed(1)}° ${compass(d.azimuth)}</td><td>${Math.round(d.km)} km</td><td>${d.toward ? 'toward the planet' : 'away (opposite bearing)'}</td></tr>`).join('');
     const pr = parans.filter(x => Math.abs(x.lat - p.lat) <= 1).sort((a, b) => Math.abs(a.lat - p.lat) - Math.abs(b.lat - p.lat));
     bodyEl.querySelector('.am-paran-sel').innerHTML = state.parans ? pr.map(x => `<line class="am-paran-lat-sel" x1="0" x2="${W}" y1="${(85 - x.lat).toFixed(2)}" y2="${(85 - x.lat).toFixed(2)}" stroke="${ACG_COLORS[paranEnds(x)[0].key]}"><title>${paranPlain(x)} — latitude ${x.lat.toFixed(1)}°</title></line>`).join('') : '';
     const prRows = pr.map(x => `<tr><td>${paranText(x, g)}</td><td>${x.lat.toFixed(1)}°</td><td>${Math.round(Math.abs(((x.lon - p.lon + 540) % 360) - 180) * 111.32 * Math.cos(p.lat * Math.PI / 180))} km</td></tr>`).join('');
@@ -241,6 +257,7 @@ export async function openAstroMap(args) {
       <div class="yv-row"><span>Relocated angles</span><span>ASC ${formatEclipticDegree(r.asc)} · MC ${formatEclipticDegree(r.mc)}</span></div>
       <div class="yv-row"><span>Relocated houses</span><span>${r.planets.map(x => `<span title="Placidus ${x.placidus ?? '—'} · Regiomontanus ${x.regio} · whole sign ${x.whole}">${g(x.key)} ${x[hs]}${x.whole !== x[hs] ? `<span class="am-ws">/${x.whole}</span>` : ''}</span>`).join(' · ')} <span class="am-ws">(${hsName} / whole sign where different${state.houses === 'placidus' && !r.placidusCusps ? '; Placidus is undefined at this latitude' : ''})</span></span></div>
       <table><thead><tr><th>Line within ${state.orbKm} km</th><th>Distance</th><th>Side</th><th>House (by side)</th></tr></thead><tbody>${rows || `<tr><td colspan="4">No line within the orb — Lewis: the nearest lines still act.</td></tr>`}</tbody></table>
+      ${lsLines.length ? `<div class="yv-row"><span>From the birthplace</span><span>bearing ${bd.bearing.toFixed(1)}° (${compass(bd.bearing)}), ${Math.round(bd.km)} km</span></div><table><thead><tr><th>Local space line within ${state.orbKm} km</th><th>Distance</th><th>Half</th></tr></thead><tbody>${lsRows || '<tr><td colspan="3">None.</td></tr>'}</tbody></table>` : ''}
       ${aspLines.length ? `<table><thead><tr><th>Aspect line within ${state.orbKm} km</th><th>Distance</th><th>Side</th></tr></thead><tbody>${aspRows || '<tr><td colspan="3">None.</td></tr>'}</tbody></table>` : ''}
       ${state.parans ? `<table><thead><tr><th>Paran within ±1° latitude</th><th>Latitude</th><th>Crossing</th></tr></thead><tbody>${prRows || '<tr><td colspan="3">None.</td></tr>'}</tbody></table>` : ''}`;
   }
@@ -295,6 +312,7 @@ export async function openAstroMap(args) {
   bodyEl.querySelector('.am-outer-tg').addEventListener('change', e => { state.outer = e.target.checked; openAstroMap(args); });
   bodyEl.querySelector('.am-zod-tg').addEventListener('change', e => { state.zodiaco = e.target.checked; openAstroMap(args); });
   bodyEl.querySelector('.am-nodes-tg').addEventListener('change', e => { state.nodes = e.target.checked; openAstroMap(args); });
+  bodyEl.querySelector('.am-ls-tg').addEventListener('change', e => { state.localSpace = e.target.checked; openAstroMap(args); });
   bodyEl.querySelector('.am-aspects').addEventListener('change', e => { state.aspects = e.target.value; openAstroMap(args); });
   bodyEl.querySelector('.am-houses').addEventListener('change', e => { state.houses = e.target.value; render(); });
   bodyEl.querySelector('.am-cities-tg').addEventListener('change', e => { state.cities = e.target.checked; drawBadges(); });
