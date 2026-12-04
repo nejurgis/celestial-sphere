@@ -2047,6 +2047,9 @@ let closestMode = false; // show only the rows nearest today
 const tableClosestBtn = document.getElementById('table-closest-btn');
 const tableTitle = document.getElementById('table-title');
 const tableSigFilter = document.getElementById('table-sig-filter');
+const tableAntisciaCheckbox = document.getElementById('table-antiscia');
+const tableBrightCheckbox = document.getElementById('table-bright');
+const INTERMEDIATE_CUSPS = ['C2', 'C3', 'C5', 'C6', 'C8', 'C9', 'C11', 'C12'];
 
 function computeTable() {
   if (!natalObserver) return;
@@ -2059,14 +2062,18 @@ function computeTable() {
   // taken as its zodiac degree at latitude 0) or the Part of Fortune — or all
   // planets and angles (plus the Part of Fortune; cusps only on request).
   const only = tableSigFilter.value;
-  const cuspKey = /^C\d+$/.test(only) ? only : null;
-  let cuspPoint = null;
-  if (cuspKey) {
+  // 'CUSPS': every intermediate cusp at once (Morin directs to all twelve).
+  const cuspKeys = only === 'CUSPS' ? INTERMEDIATE_CUSPS : /^C\d+$/.test(only) ? [only] : [];
+  const cuspPoints = {};
+  if (cuspKeys.length) {
     const cusps = computeRegiomontanusHouses(natalDate, natalObserver, angles, SPHERE_RADIUS);
-    const eq = eclipticPointToEquatorial(cusps[cuspKey.slice(1)], 0, natalDate);
-    cuspPoint = { key: cuspKey, ra: eq.ra, dec: eq.dec };
+    for (const k of cuspKeys) {
+      const eq = eclipticPointToEquatorial(cusps[k.slice(1)], 0, natalDate);
+      cuspPoints[k] = { key: k, ra: eq.ra, dec: eq.dec };
+    }
   }
-  const resolvePoint = key => (key === cuspKey ? cuspPoint : resolveDirectionPoint(key, lastState));
+  const matchesOnly = key => !only || (only === 'CUSPS' ? cuspKeys.includes(key) : key === only);
+  const resolvePoint = key => cuspPoints[key] ?? resolveDirectionPoint(key, lastState);
   const bodyOf = key => BODY_BY_KEY[key];
 
   const t0 = performance.now();
@@ -2075,9 +2082,11 @@ function computeTable() {
     {
       includeBoundCrossings: tableBoundsCheckbox.checked && !only,
       angles,
-      significatorOnlyKeys: cuspKey ? ['Fortune', cuspKey] : ['Fortune'],
+      significatorOnlyKeys: ['Fortune', ...cuspKeys],
+      antiscia: tableAntisciaCheckbox.checked ? 'mundane' : false,
     },
-  ).filter(r => r.arcYears <= MAX_DIRECTION_AGE && (closestMode || r.arcYears >= minYears) && (!only || r.significatorKey === only));
+  ).filter(r => r.arcYears <= MAX_DIRECTION_AGE && (closestMode || r.arcYears >= minYears) && (r.kind === 'bound' || matchesOnly(r.significatorKey))
+    && (!tableBrightCheckbox.checked || r.kind === 'bound' || Math.abs(r.strength ?? 0) >= 3));
   // Closest view: the rows on either side of today, whatever the age filters say.
   const now = Date.now();
   let nextIndex = -1; // first row still ahead of today
@@ -2145,7 +2154,9 @@ function computeTable() {
     // completed year; the birthday stands in for the solar return here).
     const yearLord = SIGN_RULERS[(Math.floor(lastState.asc.deg / 30) + Math.floor(r.arcYears)) % 12];
     const lordDot = key => (key === yearLord ? ' <span class="lord-dot" title="Lord of the year">●</span>' : '');
-    const promissorLabel = `<span class="asp">${r.aspectGlyph}</span><span class="pt">${pointLabel(r.promissorKey)}</span>${lordDot(r.promissorKey)}${r.aspectDir ? `<span class="side">${r.aspectDir === 'dexter' ? 'Dxt.' : 'Sst.'}</span>` : ''}`;
+    const SIDE = { dexter: 'Dxt.', sinister: 'Sst.', near: 'near', far: 'far' };
+    const strengthBadge = r.strength == null ? '' : `<span class="str${r.strength >= 3 ? ' bright-pos' : r.strength <= -3 ? ' bright-neg' : ''}" title="Promissor strength (Morinus, Borealis's model): ${r.strength > 0 ? '+' : ''}${r.strength}">${r.strength > 0 ? '+' : ''}${r.strength}</span>`;
+    const promissorLabel = `<span class="asp">${r.aspectGlyph}</span><span class="pt">${pointLabel(r.promissorKey)}</span>${lordDot(r.promissorKey)}${r.aspectDir ? `<span class="side">${SIDE[r.aspectDir] ?? r.aspectDir}</span>` : ''}${strengthBadge}`;
     const position = r.promissorElon != null ? fmtZodiacDM(r.promissorElon) : '—';
     const type = r.swapped ? 'C' : 'D';
     const natureClass = rowNatureClass(r);
@@ -2189,6 +2200,8 @@ tableMaxYears.addEventListener('change', computeTable);
 tableMinYears.addEventListener('change', computeTable);
 tableBoundsCheckbox.addEventListener('change', computeTable);
 tableSigFilter.addEventListener('change', computeTable);
+tableAntisciaCheckbox.addEventListener('change', computeTable);
+tableBrightCheckbox.addEventListener('change', computeTable);
 
 // ── 2D chart wheel ────────────────────────────────────────────────────────
 

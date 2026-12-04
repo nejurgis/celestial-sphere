@@ -1245,6 +1245,66 @@ export function computeWholeSignHouses(asc) {
 // software lists, sorted chronologically — not just the one currently
 // selected in the main panel.
 
+// ── Promissor strength (Morinus, as Borealis models it) ──────────────────
+// A promissor (a planet's aspect or antiscion) is an "invisible copy" of the
+// planet. Its strength in points, after Borealis's simplified Morinus model
+// (github.com/aborealis/primary-directions-study, basic_astro_functions.py):
+//   state = DIGNITIES[planet][sign] (domicile +5, exaltation +4, detriment
+//   -5, fall -4; his table also gives Mars +2 in Pisces).
+//   conjunction: state of the planet itself.
+//   aspect: a square/opposition keeps only the planet's bad side (min(state,0)),
+//   a sextile/trine only its good side (max(state,0)); then add the planet's
+//   state in the sign where the aspect falls.
+//   antiscion (mundane): state + intrinsic nature (+1 benefic/luminary, -1
+//   Mars/Saturn) + the state at the antiscion's degree for the FAR antiscion
+//   (the near one sits next to the planet itself, so it adds nothing).
+// He keeps only promissors with |strength| >= 3 ("bright" ones) as able to
+// promise an event; the rest at most allow one.
+// Signs: Ar Ta Ge Cn Le Vi Li Sc Sg Cp Aq Pi
+export const MORIN_DIGNITIES = {
+  Sun: [4, 0, 0, 0, 5, 0, -4, 0, 0, 0, -5, 0],
+  Moon: [0, 4, 0, 5, 0, 0, 0, -4, 0, -5, 0, 0],
+  Mercury: [0, 0, 5, 0, 0, 5, 0, 0, -5, 0, 0, -5],
+  Venus: [-5, 5, 0, 0, 0, -4, 5, -5, 0, 0, 0, 4],
+  Mars: [5, -5, 0, -4, 0, 0, -5, 5, 0, 4, 0, 2],
+  Jupiter: [0, 0, -5, 4, 0, -5, 0, 0, 5, -4, 0, 5],
+  Saturn: [-4, 0, 0, -5, -5, 0, 4, 0, 0, 5, 5, 0],
+};
+const signOf = elon => Math.floor((((elon % 360) + 360) % 360) / 30);
+export function morinState(planetKey, elon) {
+  const t = MORIN_DIGNITIES[planetKey];
+  return t ? t[signOf(elon)] : null;
+}
+// glyph: '☌' '⚹' '□' '△' '☍' or 'ant' (antiscion; dir 'near'|'far'|'' ).
+export function promissorStrength(planetKey, planetElon, glyph, landingElon, dir = '') {
+  const st = morinState(planetKey, planetElon);
+  if (st === null) return null; // outer planets, angles: no rulership, no score
+  if (glyph === '☌') return st;
+  if (glyph === 'ant' || glyph === 'c-ant') {
+    const nature = (planetKey === 'Mars' || planetKey === 'Saturn') ? -1 : 1;
+    return st + nature + (dir === 'near' ? 0 : morinState(planetKey, landingElon));
+  }
+  const malefic = glyph === '□' || glyph === '☍';
+  return (malefic ? Math.min(st, 0) : Math.max(st, 0)) + morinState(planetKey, landingElon);
+}
+
+// Mundane antiscia (Morin, Borealis): the two points where the planet's
+// diurnal circle — its circle of constant declination — crosses the
+// ecliptic. For a planet exactly on the ecliptic these are the planet itself
+// and its zodiacal antiscion (180° − λ); a planet's latitude moves both, so
+// the "near" one becomes a real point beside it and the "far" one differs
+// from 180° − λ. Returns [] when |dec| exceeds the obliquity (no crossing).
+export function mundaneAntiscia(planetElon, decDeg, date) {
+  const r = Math.PI / 180;
+  const eps = Astronomy.e_tilt(new Astronomy.AstroTime(date)).tobl;
+  const x = Math.sin(decDeg * r) / Math.sin(eps * r);
+  if (Math.abs(x) > 1) return [];
+  const l1 = ((Math.asin(x) / r) + 360) % 360, l2 = (180 - Math.asin(x) / r + 360) % 360;
+  const d = l => Math.abs(((l - planetElon) % 360 + 540) % 360 - 180);
+  const [near, far] = d(l1) <= d(l2) ? [l1, l2] : [l2, l1];
+  return [{ dir: 'near', elon: near }, { dir: 'far', elon: far }];
+}
+
 export const ASPECT_DEFS = [
   { deg: 0, glyph: '☌', dir: null },
   { deg: 60, glyph: '⚹', dir: 'sinister' }, { deg: -60, glyph: '⚹', dir: 'dexter' },
@@ -1294,12 +1354,16 @@ export function computeAllDirections(pointKeys, resolvePoint, bodyOf, natalDate,
     // them act as promissors too. House cusps stay conjunction-only.
     const angleDeg = body ? undefined : opts.angles?.[promissorKey.toLowerCase()]?.deg;
     const variants = (body || angleDeg !== undefined) ? [...ASPECT_DEFS] : [ASPECT_DEFS[0]];
-    // opts.antiscia: also direct each planet's antiscion (mirror across the
-    // Cancer–Capricorn solstice axis, 180° − λ) and contra-antiscion (mirror
-    // across Aries–Libra, 360° − λ), taken as ecliptic points (latitude 0),
-    // conjunction only. Morin/Borealis use 3-D "near/far" antiscia from the
-    // planet's diurnal circle; this is the simpler zodiacal form.
-    if (opts.antiscia && body) variants.push(
+    // opts.antiscia: also direct each planet's antiscia, conjunction only.
+    //   'mundane' (Morin/Borealis): the near and far points where the
+    //     planet's diurnal circle crosses the ecliptic (mundaneAntiscia).
+    //   true / 'zodiacal': antiscion (mirror across the Cancer–Capricorn
+    //     axis, 180° − λ) and contra-antiscion (across Aries–Libra, 360° − λ).
+    if (opts.antiscia === 'mundane' && body && aspectPlane) {
+      const dec = geocentricEquatorialOf(body, natalDate).dec;
+      for (const a of mundaneAntiscia(aspectPlane.planetElon, dec, natalDate))
+        variants.push({ deg: 0, glyph: 'ant', dir: a.dir, antiscion: () => a.elon });
+    } else if (opts.antiscia && body) variants.push(
       { deg: 0, glyph: 'ant', dir: '', antiscion: l => 180 - l },
       { deg: 0, glyph: 'c-ant', dir: '', antiscion: l => 360 - l });
 
@@ -1320,11 +1384,15 @@ export function computeAllDirections(pointKeys, resolvePoint, bodyOf, natalDate,
         promissorElon = aspectPoint.elon;
       }
 
+      const strength = aspectPlane ? promissorStrength(promissorKey, aspectPlane.planetElon, variant.glyph, promissorElon, variant.dir) : null;
       for (const significatorKey of significatorKeys) {
         // A planet's own aspect point directed to its natal self is a real
         // direction (e.g. Sun's sextile approaching the Sun); only the
         // plain self-conjunction is meaningless here.
         if (significatorKey === promissorKey && variant.deg === 0 && !variant.antiscion) continue;
+        // A near mundane antiscion lies beside the planet itself (on top of it
+        // when its latitude is ~0): directed to its own planet it's no event.
+        if (significatorKey === promissorKey && variant.dir === 'near') continue;
         const significatorPoint = resolvePoint(significatorKey);
         const direction = direct(promissorPoint, significatorPoint, { skipSweep: true });
         if (!periodDays && direction.arcYears > maxYears) continue;
@@ -1332,7 +1400,7 @@ export function computeAllDirections(pointKeys, resolvePoint, bodyOf, natalDate,
         const date = new Date(natalDate.getTime() + days * 86400000);
         rows.push({
           kind: 'direction', significatorKey, promissorKey, aspectGlyph: variant.glyph, aspectDir: variant.dir,
-          promissorElon, arcDeg: direction.arcDeg, arcYears: direction.arcYears,
+          promissorElon, strength, arcDeg: direction.arcDeg, arcYears: direction.arcYears,
           swapped: direction.swapped, date, days,
         });
       }

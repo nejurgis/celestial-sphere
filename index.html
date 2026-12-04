@@ -228,6 +228,9 @@
       #table-panel td .pt { display: inline-block; min-width: 1.6em; }
       #table-panel .lord-dot { color: #2f7d4f; font-size: 0.75em; vertical-align: middle; }
       #table-panel td .side { color: #9a9a9a; font-size: 0.86em; margin-left: 4px; }
+      #table-panel td .str { font-size: 0.8em; margin-left: 5px; padding: 0 3px; border-radius: 3px; color: #8a8a8a; }
+      #table-panel td .str.bright-pos { color: #1f6b3a; background: #dff0e3; }
+      #table-panel td .str.bright-neg { color: #8a2420; background: #f6dedc; }
       #table-panel td .zs { display: inline-block; width: 1.3em; text-align: center; font-size: 1.1em; }
       #table-panel tr.next-up td { border-top: 2px solid #2f6fb0; }
       #table-panel th { position: sticky; top: 0; background: #fff; text-align: left; padding: 10px 8px; border-bottom: 2px solid #ddd; color: #222; font-size: 0.9rem; font-weight: 700; white-space: nowrap; }
@@ -697,10 +700,13 @@
             <option value="C11">Cusp 11</option>
             <option value="C12">Cusp 12</option>
             <option value="Fortune">Pars of Fortune</option>
+            <option value="CUSPS">All intermediate cusps</option>
           </select>
           <label>Min age <input id="table-min-years" type="number" value="0" min="0" max="101" step="10"> yrs</label>
           <label>Max age <input id="table-max-years" type="number" value="101" min="1" max="101" step="10"> yrs</label>
           <label><input id="table-bounds" type="checkbox" checked> Bound changes</label>
+          <label title="Morin's mundane antiscia: the near and far points where each planet's diurnal circle crosses the ecliptic (as Borealis computes them)."><input id="table-antiscia" type="checkbox"> Antiscia</label>
+          <label title="Promissor strength after Borealis's Morinus model: the planet's dignity, kept only on its good side for a sextile/trine and its bad side for a square/opposition, plus its dignity in the sign where the aspect falls. |strength| ≥ 3 is a promissor that promises an event; weaker ones only allow it."><input id="table-bright" type="checkbox"> Strong only (±3)</label>
           <button id="table-recompute-btn" type="button">Recompute</button>
           <span id="table-status" class="muted"></span>
           <button id="table-close-btn" type="button" class="ghost-btn">✕</button>
