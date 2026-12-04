@@ -9,6 +9,7 @@
 import {
   astroMapPoints, astroMapLines, astroMapDistances, astroMapParans, relocatedChart,
   astroMapWeights, astroMapScore, BEST_PLACE_FOCUS, formatEclipticDegree,
+  astroMapAspectPoints, ACG_ASPECTS,
 } from './astro.js';
 import { WORLD_CITIES } from './world-cities.js';
 import { MAP_CITIES } from './map-cities.js';
@@ -21,6 +22,8 @@ export const ACG_COLORS = {
   Node: '#7a8b00', Lilith: '#222222',
 };
 const NODES = new Set(['Node', 'Lilith']);
+const ASP_GLYPH = Object.fromEntries(ACG_ASPECTS.map(a => [a.deg, a.glyph]));
+const ASP_BODIES = ['Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune', 'Pluto'];
 const OUTER = new Set(['Uranus', 'Neptune', 'Pluto']);
 const DASH = { MC: '', IC: '5 4', ASC: '', DSC: '2 3' };
 const W = 360, H = 170; // viewBox: lon −180…180, lat 85…−85
@@ -54,12 +57,17 @@ const paranText = (x, g) => paranEnds(x).map(e => `<span style="color:${ACG_COLO
 const paranPlain = x => paranEnds(x).map(e => `${e.key} ${ANGLE_NAME[e.angle]}`).join(' × ');
 const xy = ([lon, lat]) => `${(lon + 180).toFixed(2)},${(85 - lat).toFixed(2)}`;
 
-const state = { focus: 'overall', orbKm: 500, parans: true, paranLat: false, outer: true, cities: true, zodiaco: false, nodes: false, houses: 'placidus', place: null, view: { x: 0, y: 0, w: W, h: H } };
+const state = { focus: 'overall', orbKm: 500, parans: true, paranLat: false, outer: true, cities: true, zodiaco: false, nodes: false, houses: 'placidus', aspects: 'off', place: null, view: { x: 0, y: 0, w: W, h: H } };
 
 export async function openAstroMap(args) {
   const { panel, titleEl, bodyEl, natalDate, natalLat, natalLon, fortuneElon, glyph } = args;
   const map = astroMapPoints(natalDate, fortuneElon, { outer: state.outer, zodiaco: state.zodiaco, nodes: state.nodes });
   const lines = astroMapLines(map);
+  // Aspect lines: kept apart from map so they never enter the best-places score.
+  const aspKeys = state.aspects === 'off' ? [] : state.aspects === 'all' ? ASP_BODIES.filter(k => state.outer || !OUTER.has(k)) : [state.aspects];
+  const aspMap = astroMapAspectPoints(natalDate, aspKeys, { zodiaco: state.zodiaco });
+  const aspLines = astroMapLines(aspMap);
+  const aspName = (key, asp, angle) => `${key} ${ASP_GLYPH[asp]} ${ANGLE_NAME[angle]}`;
   const parans = astroMapParans(map);
   const { weights, notes, isDay } = astroMapWeights(natalDate, natalLat, natalLon);
   if (!state.outer) for (const k of ['Uranus', 'Neptune', 'Pluto']) delete weights[k];
@@ -72,6 +80,8 @@ export async function openAstroMap(args) {
 
   const lineSvg = lines.map(l => l.segments.map(s =>
     `<polyline class="am-line" data-key="${l.key}" data-angle="${l.angle}" points="${s.map(xy).join(' ')}" stroke="${ACG_COLORS[l.key]}" stroke-dasharray="${DASH[l.angle]}"><title>${l.key} ${l.angle}</title></polyline>`).join('')).join('');
+  const aspSvg = aspLines.map(l => l.segments.map(s =>
+    `<polyline class="am-line am-aspline" data-key="${l.key}" data-angle="${l.angle}" data-asp="${l.asp}" points="${s.map(xy).join(' ')}" stroke="${ACG_COLORS[l.key]}" stroke-dasharray="${DASH[l.angle]}"><title>${aspName(l.key, l.asp, l.angle)}</title></polyline>`).join('')).join('');
   const paranSvg = parans.map(p => `<circle class="am-paran" cx="${(p.lon + 180).toFixed(2)}" cy="${(85 - p.lat).toFixed(2)}" r="0.9"><title>${paranPlain(p)} — latitude ${p.lat.toFixed(1)}°</title></circle>`).join('');
 
   bodyEl.innerHTML = `<div class="am-root">
@@ -84,6 +94,7 @@ export async function openAstroMap(args) {
       <label title="True North Node and mean Black Moon Lilith (ecliptic points)"><input class="am-nodes-tg" type="checkbox"${state.nodes ? ' checked' : ''}> ☊ ⚸</label>
       <label title="In zodiaco: lines where each planet's zodiac degree is on the angle, matching the relocated chart. Off (in mundo): where the planet itself rises, sets or culminates"><input class="am-zod-tg" type="checkbox"${state.zodiaco ? ' checked' : ''}> In zodiaco</label>
       <label title="House system of the relocated chart">Houses <select class="am-houses"><option value="placidus"${state.houses === 'placidus' ? ' selected' : ''}>Placidus</option><option value="regio"${state.houses === 'regio' ? ' selected' : ''}>Regiomontanus</option></select></label>
+      <label title="Aspect lines as Astro Gold draws them: where a point sextile, square or trine the planet (keeping its latitude; in zodiaco without it) is on an angle">Aspects <select class="am-aspects"><option value="off">Off</option>${ASP_BODIES.filter(k => state.outer || !OUTER.has(k)).map(k => `<option value="${k}"${state.aspects === k ? ' selected' : ''}>${g(k)} ${k}</option>`).join('')}<option value="all"${state.aspects === 'all' ? ' selected' : ''}>All</option></select></label>
       <label title="Capitals and big cities; more appear as you zoom in"><input class="am-cities-tg" type="checkbox"${state.cities ? ' checked' : ''}> Cities</label>
       <button type="button" class="ghost-btn am-reset" title="Whole world">⤢</button>
     </div>
@@ -95,6 +106,7 @@ export async function openAstroMap(args) {
       <g class="am-paran-lats"${state.paranLat ? '' : ' style="display:none"'}>${parans.map(p => `<line x1="0" x2="${W}" y1="${(85 - p.lat).toFixed(2)}" y2="${(85 - p.lat).toFixed(2)}" stroke="${ACG_COLORS[paranEnds(p)[0].key]}"><title>${paranPlain(p)} — latitude ${p.lat.toFixed(1)}°</title></line>`).join('')}</g>
       <g class="am-parans"${state.parans ? '' : ' style="display:none"'}>${paranSvg}</g>
       <g class="am-paran-sel"></g>
+      <g class="am-asplines">${aspSvg}</g>
       <g class="am-lines">${lineSvg}</g>
       <circle class="am-natal" cx="${natalLon + 180}" cy="${85 - natalLat}" r="1.3"><title>Birthplace</title></circle>
       <g class="am-best-marks"></g>
@@ -121,7 +133,7 @@ export async function openAstroMap(args) {
     const edges = { top: [], bottom: [], left: [], right: [] };
     const inside = (x, y) => x > v.x + 1e-6 && x < v.x + v.w - 1e-6 && y > v.y + 1e-6 && y < v.y + v.h - 1e-6;
     const side = (x, y) => { const d = [['left', Math.abs(x - v.x)], ['right', Math.abs(x - v.x - v.w)], ['top', Math.abs(y - v.y)], ['bottom', Math.abs(y - v.y - v.h)]]; return d.sort((a, b) => a[1] - b[1])[0][0]; };
-    for (const l of lines) for (const seg of l.segments) {
+    for (const l of [...lines, ...aspLines]) for (const seg of l.segments) {
       const pts = seg.map(([lo, la]) => [lo + 180, 85 - la]);
       const hits = [];
       for (let i = 1; i < pts.length; i++) {
@@ -138,7 +150,7 @@ export async function openAstroMap(args) {
       const seen = [];
       for (const [x, y] of hits) {
         if (seen.some(([a, b]) => Math.abs(a - x) < 1e-3 && Math.abs(b - y) < 1e-3)) continue; seen.push([x, y]);
-        const e = side(x, y); edges[e].push({ pos: e === 'top' || e === 'bottom' ? sx(x) : sy(y), keys: [l.key], title: `${l.key} ${ANGLE_NAME[l.angle]}` });
+        const e = side(x, y); edges[e].push({ pos: e === 'top' || e === 'bottom' ? sx(x) : sy(y), keys: [l.key], asp: l.asp, title: l.asp ? aspName(l.key, l.asp, l.angle) : `${l.key} ${ANGLE_NAME[l.angle]}` });
       }
     }
     const latsShown = [...(state.paranLat ? parans : []), ...(state.parans && state.place ? parans.filter(x => Math.abs(x.lat - state.place.lat) <= 1) : [])];
@@ -181,7 +193,7 @@ export async function openAstroMap(args) {
       const horiz = e === 'top' || e === 'bottom';
       let last = -1e9;
       for (const b of list) {
-        const w = b.keys.length * 2 * R; // a paran pair is two glyphs wide
+        const w = (b.asp ? 2 : b.keys.length) * 2 * R; // a paran pair or an aspect line is two glyphs wide
         const span = horiz ? w : 2 * R;
         let pos = Math.max(b.pos, last + span / 2 + 1);
         last = pos + span / 2 - (horiz ? 0 : 0);
@@ -190,6 +202,11 @@ export async function openAstroMap(args) {
           const gx = cx + (b.keys.length === 1 ? 0 : horiz ? (i - 0.5) * 2 * R : (e === 'left' ? -1 : 1) * i * 2 * R);
           return `<circle cx="${gx}" cy="${cy}" r="${R}" stroke="${ACG_COLORS[key]}"/><text x="${gx}" y="${cy}" fill="${ACG_COLORS[key]}">${g(key)}\uFE0E</text>`;
         }).join('');
+        if (b.asp) {
+          const k0 = b.keys[0], dx = horiz ? R : (e === 'left' ? -1 : 1) * R, ax = cx - (horiz ? R : 0), px = horiz ? cx + R : cx + dx * 2;
+          out.push(`<g class="am-badge am-aspbadge"><title>${b.title}</title><rect x="${Math.min(ax, px) - R}" y="${cy - R}" width="${4 * R}" height="${2 * R}" rx="2" stroke="${ACG_COLORS[k0]}"/><text x="${ax}" y="${cy}" fill="#333">${ASP_GLYPH[b.asp]}\uFE0E</text><text x="${px}" y="${cy}" fill="${ACG_COLORS[k0]}">${g(k0)}\uFE0E</text></g>`);
+          continue;
+        }
         out.push(`<g class="am-badge"><title>${b.title}</title>${gl}</g>`);
       }
     }
@@ -206,9 +223,12 @@ export async function openAstroMap(args) {
     if (!p) { sel.innerHTML = ''; bodyEl.querySelector('.am-paran-sel').innerHTML = ''; return; }
     sel.innerHTML = `<circle cx="${p.lon + 180}" cy="${85 - p.lat}" r="1.4" class="am-place"/>`;
     const near = astroMapDistances(map, p.lat, p.lon).filter(d => d.km <= state.orbKm);
-    near.forEach(d => bodyEl.querySelectorAll(`.am-line[data-key="${d.key}"][data-angle="${d.angle}"]`).forEach(el => el.classList.add('am-near')));
+    near.forEach(d => bodyEl.querySelectorAll(`.am-lines .am-line[data-key="${d.key}"][data-angle="${d.angle}"]`).forEach(el => el.classList.add('am-near')));
     const angleName = { MC: 'MC', IC: 'IC', ASC: 'rising', DSC: 'setting' };
     const rows = near.map(d => `<tr><td><span style="color:${ACG_COLORS[d.key]}">${g(d.key)}</span> ${d.key} ${angleName[d.angle]}</td><td>${Math.round(d.km)} km</td><td>${d.side}</td><td>${d.house}${[1, 4, 7, 10].includes(d.house) ? ' (angular)' : ' (cadent)'}</td></tr>`).join('');
+    const nearAsp = aspLines.length ? astroMapDistances(aspMap, p.lat, p.lon).filter(d => d.km <= state.orbKm) : [];
+    nearAsp.forEach(d => bodyEl.querySelectorAll(`.am-aspline[data-key="${d.key}"][data-angle="${d.angle}"][data-asp="${d.asp}"]`).forEach(el => el.classList.add('am-near')));
+    const aspRows = nearAsp.map(d => `<tr><td><span style="color:${ACG_COLORS[d.key]}">${g(d.key)}</span> ${ASP_GLYPH[d.asp]} ${d.key} · ${angleName[d.angle]}</td><td>${Math.round(d.km)} km</td><td>${d.side}</td></tr>`).join('');
     const pr = parans.filter(x => Math.abs(x.lat - p.lat) <= 1).sort((a, b) => Math.abs(a.lat - p.lat) - Math.abs(b.lat - p.lat));
     bodyEl.querySelector('.am-paran-sel').innerHTML = state.parans ? pr.map(x => `<line class="am-paran-lat-sel" x1="0" x2="${W}" y1="${(85 - x.lat).toFixed(2)}" y2="${(85 - x.lat).toFixed(2)}" stroke="${ACG_COLORS[paranEnds(x)[0].key]}"><title>${paranPlain(x)} — latitude ${x.lat.toFixed(1)}°</title></line>`).join('') : '';
     const prRows = pr.map(x => `<tr><td>${paranText(x, g)}</td><td>${x.lat.toFixed(1)}°</td><td>${Math.round(Math.abs(((x.lon - p.lon + 540) % 360) - 180) * 111.32 * Math.cos(p.lat * Math.PI / 180))} km</td></tr>`).join('');
@@ -221,6 +241,7 @@ export async function openAstroMap(args) {
       <div class="yv-row"><span>Relocated angles</span><span>ASC ${formatEclipticDegree(r.asc)} · MC ${formatEclipticDegree(r.mc)}</span></div>
       <div class="yv-row"><span>Relocated houses</span><span>${r.planets.map(x => `<span title="Placidus ${x.placidus ?? '—'} · Regiomontanus ${x.regio} · whole sign ${x.whole}">${g(x.key)} ${x[hs]}${x.whole !== x[hs] ? `<span class="am-ws">/${x.whole}</span>` : ''}</span>`).join(' · ')} <span class="am-ws">(${hsName} / whole sign where different${state.houses === 'placidus' && !r.placidusCusps ? '; Placidus is undefined at this latitude' : ''})</span></span></div>
       <table><thead><tr><th>Line within ${state.orbKm} km</th><th>Distance</th><th>Side</th><th>House (by side)</th></tr></thead><tbody>${rows || `<tr><td colspan="4">No line within the orb — Lewis: the nearest lines still act.</td></tr>`}</tbody></table>
+      ${aspLines.length ? `<table><thead><tr><th>Aspect line within ${state.orbKm} km</th><th>Distance</th><th>Side</th></tr></thead><tbody>${aspRows || '<tr><td colspan="3">None.</td></tr>'}</tbody></table>` : ''}
       ${state.parans ? `<table><thead><tr><th>Paran within ±1° latitude</th><th>Latitude</th><th>Crossing</th></tr></thead><tbody>${prRows || '<tr><td colspan="3">None.</td></tr>'}</tbody></table>` : ''}`;
   }
 
@@ -274,6 +295,7 @@ export async function openAstroMap(args) {
   bodyEl.querySelector('.am-outer-tg').addEventListener('change', e => { state.outer = e.target.checked; openAstroMap(args); });
   bodyEl.querySelector('.am-zod-tg').addEventListener('change', e => { state.zodiaco = e.target.checked; openAstroMap(args); });
   bodyEl.querySelector('.am-nodes-tg').addEventListener('change', e => { state.nodes = e.target.checked; openAstroMap(args); });
+  bodyEl.querySelector('.am-aspects').addEventListener('change', e => { state.aspects = e.target.value; openAstroMap(args); });
   bodyEl.querySelector('.am-houses').addEventListener('change', e => { state.houses = e.target.value; render(); });
   bodyEl.querySelector('.am-cities-tg').addEventListener('change', e => { state.cities = e.target.checked; drawBadges(); });
   bodyEl.querySelector('.am-parans-tg').addEventListener('change', e => { state.parans = e.target.checked; bodyEl.querySelector('.am-parans').style.display = state.parans ? '' : 'none'; render(); });

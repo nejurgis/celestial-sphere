@@ -2094,6 +2094,27 @@ export function astroMapPoints(natalDate, fortuneElon, { outer = true, zodiaco =
   return { gst: Astronomy.SiderealTime(natalDate) * 15, points: pts };
 }
 
+// Aspect lines, drawn the way Astro Gold draws them: the aspect point is the
+// planet's longitude ± the aspect, KEEPING the planet's ecliptic latitude, and
+// its line is where that point is on each angle (MC, IC, rising, setting). So
+// "IC ⚹ Venus" (point λ+60°, β) and "MC △ Venus" (point λ−120°, β) are two
+// lines about 2β apart, not one. Checked against two Astro Gold maps to
+// ~0.02°. In zodiaco the latitude is dropped and such pairs coincide.
+// The opposition is left out: its lines run beside the planet's own.
+export const ACG_ASPECTS = [{ deg: 60, glyph: '⚹' }, { deg: 90, glyph: '□' }, { deg: 120, glyph: '△' }];
+export function astroMapAspectPoints(natalDate, keys, { zodiaco = false } = {}) {
+  const points = [];
+  for (const p of [...PLANETS, ...OUTER_PLANETS]) {
+    if (!keys.includes(p.key)) continue;
+    const { elon, elat } = eclipticOf(p.body, natalDate);
+    for (const a of ACG_ASPECTS) for (const sgn of [1, -1]) {
+      const e = eclipticPointToEquatorial(((elon + sgn * a.deg) % 360 + 360) % 360, zodiaco ? 0 : elat, natalDate);
+      points.push({ key: p.key, asp: a.deg, ra: e.ra * 15, dec: e.dec });
+    }
+  }
+  return { gst: Astronomy.SiderealTime(natalDate) * 15, points };
+}
+
 const semiArc = (latDeg, decDeg) => {
   const c = -Math.tan(latDeg * Math.PI / 180) * Math.tan(decDeg * Math.PI / 180);
   return Math.abs(c) <= 1 ? Math.acos(c) * 180 / Math.PI : null;
@@ -2105,8 +2126,9 @@ export function astroMapLines({ gst, points }, maxLat = 85, step = 0.5) {
   const out = [];
   for (const p of points) {
     const mcLon = norm180(p.ra - gst);
-    out.push({ key: p.key, angle: 'MC', segments: [[[mcLon, -maxLat], [mcLon, maxLat]]] });
-    out.push({ key: p.key, angle: 'IC', segments: [[[norm180(mcLon + 180), -maxLat], [norm180(mcLon + 180), maxLat]]] });
+    const asp = p.asp ? { asp: p.asp } : {};
+    out.push({ key: p.key, ...asp, angle: 'MC', segments: [[[mcLon, -maxLat], [mcLon, maxLat]]] });
+    out.push({ key: p.key, ...asp, angle: 'IC', segments: [[[norm180(mcLon + 180), -maxLat], [norm180(mcLon + 180), maxLat]]] });
     for (const [angle, sgn] of [['ASC', -1], ['DSC', 1]]) {
       const segments = []; let seg = [];
       for (let lat = -maxLat; lat <= maxLat + 1e-9; lat += step) {
@@ -2117,7 +2139,7 @@ export function astroMapLines({ gst, points }, maxLat = 85, step = 0.5) {
         seg.push([lon, lat]);
       }
       if (seg.length > 1) segments.push(seg);
-      out.push({ key: p.key, angle, segments });
+      out.push({ key: p.key, ...asp, angle, segments });
     }
   }
   return out;
@@ -2136,7 +2158,7 @@ export function astroMapDistances({ gst, points }, lat, lon) {
     const targets = { MC: 0, IC: 180, ...(h0 != null ? { ASC: -h0, DSC: h0 } : {}) };
     for (const [angle, t] of Object.entries(targets)) {
       const dLon = norm180(ha - t); // > 0: the place is east of the line
-      out.push({ key: p.key, angle, dLon, km: Math.abs(dLon) * kmPerDeg, side: dLon > 0 ? 'east' : 'west', house: HOUSE[angle][dLon > 0 ? 1 : 0] });
+      out.push({ key: p.key, ...(p.asp ? { asp: p.asp } : {}), angle, dLon, km: Math.abs(dLon) * kmPerDeg, side: dLon > 0 ? 'east' : 'west', house: HOUSE[angle][dLon > 0 ? 1 : 0] });
     }
   }
   return out.sort((a, b) => a.km - b.km);
