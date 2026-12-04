@@ -1293,12 +1293,24 @@ export function computeAllDirections(pointKeys, resolvePoint, bodyOf, natalDate,
     // angles only as significators; Morinus and modern practice (Louis) let
     // them act as promissors too. House cusps stay conjunction-only.
     const angleDeg = body ? undefined : opts.angles?.[promissorKey.toLowerCase()]?.deg;
-    const variants = (body || angleDeg !== undefined) ? ASPECT_DEFS : [ASPECT_DEFS[0]];
+    const variants = (body || angleDeg !== undefined) ? [...ASPECT_DEFS] : [ASPECT_DEFS[0]];
+    // opts.antiscia: also direct each planet's antiscion (mirror across the
+    // Cancer–Capricorn solstice axis, 180° − λ) and contra-antiscion (mirror
+    // across Aries–Libra, 360° − λ), taken as ecliptic points (latitude 0),
+    // conjunction only. Morin/Borealis use 3-D "near/far" antiscia from the
+    // planet's diurnal circle; this is the simpler zodiacal form.
+    if (opts.antiscia && body) variants.push(
+      { deg: 0, glyph: 'ant', dir: '', antiscion: l => 180 - l },
+      { deg: 0, glyph: 'c-ant', dir: '', antiscion: l => 360 - l });
 
     for (const variant of variants) {
       let promissorPoint = basePoint;
       let promissorElon = aspectPlane ? aspectPlane.planetElon : (angleDeg ?? null);
-      if (variant.deg !== 0 && angleDeg !== undefined) {
+      if (variant.antiscion) {
+        promissorElon = ((variant.antiscion(aspectPlane.planetElon) % 360) + 360) % 360;
+        const eq = eclipticPointToEquatorial(promissorElon, 0, natalDate);
+        promissorPoint = { key: promissorKey, ra: eq.ra, dec: eq.dec };
+      } else if (variant.deg !== 0 && angleDeg !== undefined) {
         promissorElon = (((angleDeg + variant.deg) % 360) + 360) % 360;
         const eq = eclipticPointToEquatorial(promissorElon, 0, natalDate);
         promissorPoint = { key: promissorKey, ra: eq.ra, dec: eq.dec };
@@ -1312,7 +1324,7 @@ export function computeAllDirections(pointKeys, resolvePoint, bodyOf, natalDate,
         // A planet's own aspect point directed to its natal self is a real
         // direction (e.g. Sun's sextile approaching the Sun); only the
         // plain self-conjunction is meaningless here.
-        if (significatorKey === promissorKey && variant.deg === 0) continue;
+        if (significatorKey === promissorKey && variant.deg === 0 && !variant.antiscion) continue;
         const significatorPoint = resolvePoint(significatorKey);
         const direction = direct(promissorPoint, significatorPoint, { skipSweep: true });
         if (!periodDays && direction.arcYears > maxYears) continue;
@@ -1886,14 +1898,26 @@ const N_LORDS = [['Mars'], ['Venus'], ['Mercury'], ['Moon'], ['Sun'], ['Mercury'
 const oddFooted = s => [0, 1, 2, 6, 7, 8].includes(s);
 const quality = s => s % 3; // 0 movable, 1 fixed, 2 dual
 
-// True (osculating) lunar node, sidereal; Ketu opposite.
-function siderealTrueNode(date) {
+// True (osculating) lunar node, tropical of date: the ascending node of the
+// Moon's instantaneous orbit (the plane of its geocentric position and velocity).
+export function tropicalTrueNode(date) {
   const st = Astronomy.GeoMoonState(date), rot = Astronomy.Rotation_EQJ_ECT(date);
   const p = Astronomy.RotateVector(rot, new Astronomy.Vector(st.x, st.y, st.z, st.t));
   const v = Astronomy.RotateVector(rot, new Astronomy.Vector(st.vx, st.vy, st.vz, st.t));
   const hx = p.y * v.z - p.z * v.y, hy = p.z * v.x - p.x * v.z;
-  const node = Math.atan2(hx, -hy) * 180 / Math.PI;
-  return ((node - trueChitraAyanamsa(date)) % 360 + 720) % 360;
+  return (Math.atan2(hx, -hy) * 180 / Math.PI + 360) % 360;
+}
+// True lunar node, sidereal; Ketu opposite.
+function siderealTrueNode(date) {
+  return ((tropicalTrueNode(date) - trueChitraAyanamsa(date)) % 360 + 720) % 360;
+}
+// Mean Black Moon Lilith: the mean lunar apogee, tropical of date (Meeus,
+// Astronomical Algorithms ch. 47, mean perigee + 180°). The mean point, not
+// the "true" (osculating) apogee, which Brett warns jumps around.
+export function meanLilith(date) {
+  const T = new Astronomy.AstroTime(date).tt / 36525;
+  const perigee = 83.3532465 + 4069.0137287 * T - 0.0103200 * T * T - T ** 3 / 80053 + T ** 4 / 18999000;
+  return ((perigee + 180) % 360 + 360) % 360;
 }
 
 // Sign aspects (rasi drishti): movable ↔ fixed except the adjacent one; dual ↔ dual.
@@ -2050,12 +2074,23 @@ export const OUTER_PLANETS = [
   { key: 'Neptune', body: Astronomy.Body.Neptune },
   { key: 'Pluto', body: Astronomy.Body.Pluto },
 ];
-export function astroMapPoints(natalDate, fortuneElon, { outer = true } = {}) {
-  const pts = [...PLANETS, ...(outer ? OUTER_PLANETS : [])].map(p => ({ key: p.key, outer: OUTER_PLANETS.includes(p), ...geocentricEquatorial(p.body, natalDate) }));
-  if (fortuneElon != null) {
-    const f = eclipticPointToEquatorial(fortuneElon, 0, natalDate);
-    pts.push({ key: 'Fortune', ra: f.ra * 15, dec: f.dec });
+// zodiaco: map each planet by its ecliptic degree (latitude dropped), so a
+// line marks where that zodiac degree is on the angle — the relocated chart's
+// own angles — rather than where the body itself is (in mundo). They differ
+// by the body's ecliptic latitude: up to several degrees for the Moon, Venus
+// and Pluto. nodes: add the true North Node and mean Lilith, ecliptic points
+// (latitude 0), so in mundo and in zodiaco coincide for them.
+export function astroMapPoints(natalDate, fortuneElon, { outer = true, zodiaco = false, nodes = false } = {}) {
+  const ecl = elon => { const e = eclipticPointToEquatorial(elon, 0, natalDate); return { ra: e.ra * 15, dec: e.dec }; };
+  const pts = [...PLANETS, ...(outer ? OUTER_PLANETS : [])].map(p => ({
+    key: p.key, outer: OUTER_PLANETS.includes(p),
+    ...(zodiaco ? ecl(eclipticOf(p.body, natalDate).elon) : geocentricEquatorial(p.body, natalDate)),
+  }));
+  if (nodes) {
+    pts.push({ key: 'Node', ...ecl(tropicalTrueNode(natalDate)) });
+    pts.push({ key: 'Lilith', ...ecl(meanLilith(natalDate)) });
   }
+  if (fortuneElon != null) pts.push({ key: 'Fortune', ...ecl(fortuneElon) });
   return { gst: Astronomy.SiderealTime(natalDate) * 15, points: pts };
 }
 
@@ -2154,16 +2189,24 @@ export function astroMapParans({ gst, points }, maxLat = 80) {
 
 // The relocated chart (Davis's "original technique"; Brett's "crown jewel"):
 // the birth moment cast for another place. Angles, Regiomontanus and
-// whole-sign houses of each planet and of the natal Fortune.
-export function relocatedChart(natalDate, lat, lon, fortuneElon, { outer = true } = {}) {
+// whole-sign houses of each planet and of the natal Fortune, plus Placidus
+// (Brett's quadrant system, "which so beautifully maps time"). Placidus is
+// undefined above the polar circles; those houses come back null.
+export function relocatedChart(natalDate, lat, lon, fortuneElon, { outer = true, nodes = false } = {}) {
   const s = computeSkyState(natalDate, lat, lon);
-  const cusps = computeRegiomontanusHouses(natalDate, s.observer, { mc: s.mc, ic: s.ic, asc: s.asc, dsc: s.dsc });
+  const angles = { mc: s.mc, ic: s.ic, asc: s.asc, dsc: s.dsc };
+  const cusps = computeRegiomontanusHouses(natalDate, s.observer, angles);
+  const plac = computePlacidusConstruction(natalDate, s.observer, angles).houses;
+  // Past 90° − obliquity part of the ecliptic never rises or sets, so the
+  // semi-arcs Placidus divides do not exist there.
+  const placOk = Math.abs(lat) < 90 - Astronomy.e_tilt(new Astronomy.AstroTime(natalDate)).tobl && Object.keys(plac).length === 12;
   const ascSign = Math.floor(s.asc.deg / 30);
-  const place = (key, elon) => ({ key, elon, regio: houseOf(elon, cusps), whole: ((Math.floor(elon / 30) - ascSign + 12) % 12) + 1 });
+  const place = (key, elon) => ({ key, elon, regio: houseOf(elon, cusps), placidus: placOk ? houseOf(elon, plac) : null, whole: ((Math.floor(elon / 30) - ascSign + 12) % 12) + 1 });
   const planets = s.planets.map(p => place(p.key, p.elon));
   if (outer) for (const p of OUTER_PLANETS) planets.push(place(p.key, eclipticOf(p.body, natalDate).elon));
+  if (nodes) { planets.push(place('Node', tropicalTrueNode(natalDate))); planets.push(place('Lilith', meanLilith(natalDate))); }
   if (fortuneElon != null) planets.push(place('Fortune', fortuneElon));
-  return { asc: s.asc.deg, mc: s.mc.deg, cusps, planets };
+  return { asc: s.asc.deg, mc: s.mc.deg, cusps, placidusCusps: placOk ? plac : null, planets };
 }
 
 // ── Best places: a traditional score for each place on the map ───────────────

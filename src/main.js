@@ -2016,7 +2016,7 @@ function refreshActiveConstructionAtRotation(fakeDate, liveState) {
 // milliseconds, but no reason to pay that on every input change.
 
 const TABLE_POINT_KEYS = [...PLANETS.map(p => p.key), ...ANGLE_KEYS];
-const PLANET_GLYPHS = { Sun: '☉', Moon: '☽', Mercury: '☿', Venus: '♀', Mars: '♂', Jupiter: '♃', Saturn: '♄', Uranus: '♅', Neptune: '♆', Pluto: '♇', Fortune: '⊗', Rahu: '☊', Ketu: '☋' };
+const PLANET_GLYPHS = { Sun: '☉', Moon: '☽', Mercury: '☿', Venus: '♀', Mars: '♂', Jupiter: '♃', Saturn: '♄', Uranus: '♅', Neptune: '♆', Pluto: '♇', Fortune: '⊗', Rahu: '☊', Ketu: '☋', Node: '☊', Lilith: '⚸' };
 // Nothing past this age is listed: beyond a human lifespan.
 const MAX_DIRECTION_AGE = 101;
 const CLOSEST_EACH_SIDE = 12; // "closest" view: this many rows before and after today

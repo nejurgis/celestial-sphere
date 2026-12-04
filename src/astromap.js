@@ -18,7 +18,9 @@ export const ACG_COLORS = {
   Sun: '#d49a00', Moon: '#7b8794', Mercury: '#1f9d55', Venus: '#d6336c',
   Mars: '#c0392b', Jupiter: '#2e6fd6', Saturn: '#3d4b5c',
   Uranus: '#0f9d9a', Neptune: '#4b55c9', Pluto: '#7a4b2a', Fortune: '#8e44ad',
+  Node: '#7a8b00', Lilith: '#222222',
 };
+const NODES = new Set(['Node', 'Lilith']);
 const OUTER = new Set(['Uranus', 'Neptune', 'Pluto']);
 const DASH = { MC: '', IC: '5 4', ASC: '', DSC: '2 3' };
 const W = 360, H = 170; // viewBox: lon −180…180, lat 85…−85
@@ -52,11 +54,11 @@ const paranText = (x, g) => paranEnds(x).map(e => `<span style="color:${ACG_COLO
 const paranPlain = x => paranEnds(x).map(e => `${e.key} ${ANGLE_NAME[e.angle]}`).join(' × ');
 const xy = ([lon, lat]) => `${(lon + 180).toFixed(2)},${(85 - lat).toFixed(2)}`;
 
-const state = { focus: 'overall', orbKm: 500, parans: true, paranLat: false, outer: true, cities: true, place: null, view: { x: 0, y: 0, w: W, h: H } };
+const state = { focus: 'overall', orbKm: 500, parans: true, paranLat: false, outer: true, cities: true, zodiaco: false, nodes: false, houses: 'placidus', place: null, view: { x: 0, y: 0, w: W, h: H } };
 
 export async function openAstroMap(args) {
   const { panel, titleEl, bodyEl, natalDate, natalLat, natalLon, fortuneElon, glyph } = args;
-  const map = astroMapPoints(natalDate, fortuneElon, { outer: state.outer });
+  const map = astroMapPoints(natalDate, fortuneElon, { outer: state.outer, zodiaco: state.zodiaco, nodes: state.nodes });
   const lines = astroMapLines(map);
   const parans = astroMapParans(map);
   const { weights, notes, isDay } = astroMapWeights(natalDate, natalLat, natalLon);
@@ -79,13 +81,17 @@ export async function openAstroMap(args) {
       <label><input class="am-parans-tg" type="checkbox"${state.parans ? ' checked' : ''}> Parans</label>
       <label title="Draw every paran's latitude across the map: Davis holds the whole parallel is affected, ±1°"><input class="am-paranlat-tg" type="checkbox"${state.paranLat ? ' checked' : ''}> Paran latitudes</label>
       <label title="Uranus, Neptune and Pluto: Lewis's and Davis's standard 40 lines include them"><input class="am-outer-tg" type="checkbox"${state.outer ? ' checked' : ''}> ♅ ♆ ♇</label>
+      <label title="True North Node and mean Black Moon Lilith (ecliptic points)"><input class="am-nodes-tg" type="checkbox"${state.nodes ? ' checked' : ''}> ☊ ⚸</label>
+      <label title="In zodiaco: lines where each planet's zodiac degree is on the angle, matching the relocated chart. Off (in mundo): where the planet itself rises, sets or culminates"><input class="am-zod-tg" type="checkbox"${state.zodiaco ? ' checked' : ''}> In zodiaco</label>
+      <label title="House system of the relocated chart">Houses <select class="am-houses"><option value="placidus"${state.houses === 'placidus' ? ' selected' : ''}>Placidus</option><option value="regio"${state.houses === 'regio' ? ' selected' : ''}>Regiomontanus</option></select></label>
       <label title="Capitals and big cities; more appear as you zoom in"><input class="am-cities-tg" type="checkbox"${state.cities ? ' checked' : ''}> Cities</label>
       <button type="button" class="ghost-btn am-reset" title="Whole world">⤢</button>
     </div>
     <div class="am-frame"><svg class="am-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
       <rect x="0" y="0" width="${W}" height="${H}" class="am-sea"/>
       <path d="${landD}" class="am-land" fill-rule="evenodd"/>
-      <g class="am-grid">${[-60, -30, 0, 30, 60].map(la => `<line x1="0" x2="${W}" y1="${85 - la}" y2="${85 - la}"/>`).join('')}${[-120, -60, 0, 60, 120].map(lo => `<line y1="0" y2="${H}" x1="${lo + 180}" x2="${lo + 180}"/>`).join('')}</g>
+      <g class="am-grid">${[-60, -30, 30, 60].map(la => `<line x1="0" x2="${W}" y1="${85 - la}" y2="${85 - la}"/>`).join('')}${[-120, -60, 0, 60, 120].map(lo => `<line y1="0" y2="${H}" x1="${lo + 180}" x2="${lo + 180}"/>`).join('')}</g>
+      <g class="am-circles">${[[0, 'Equator', 'am-equator'], [23.44, 'Tropic of Cancer', 'am-tropic'], [-23.44, 'Tropic of Capricorn', 'am-tropic'], [66.56, 'Arctic Circle', 'am-polar'], [-66.56, 'Antarctic Circle', 'am-polar']].map(([la, name, c]) => `<line class="${c}" x1="0" x2="${W}" y1="${85 - la}" y2="${85 - la}"><title>${name}</title></line>`).join('')}</g>
       <g class="am-paran-lats"${state.paranLat ? '' : ' style="display:none"'}>${parans.map(p => `<line x1="0" x2="${W}" y1="${(85 - p.lat).toFixed(2)}" y2="${(85 - p.lat).toFixed(2)}" stroke="${ACG_COLORS[paranEnds(p)[0].key]}"><title>${paranPlain(p)} — latitude ${p.lat.toFixed(1)}°</title></line>`).join('')}</g>
       <g class="am-parans"${state.parans ? '' : ' style="display:none"'}>${paranSvg}</g>
       <g class="am-paran-sel"></g>
@@ -94,10 +100,10 @@ export async function openAstroMap(args) {
       <g class="am-best-marks"></g>
       <g class="am-sel"></g>
     </svg><svg class="am-badges"></svg></div>
-    <div class="am-legend">${Object.entries(ACG_COLORS).filter(([k]) => state.outer || !OUTER.has(k)).map(([k, c]) => `<span><i style="background:${c}"></i>${g(k)} ${k}</span>`).join('')}<span class="am-key">— MC · - - IC · — rising · ··· setting · ● paran · ○ birthplace</span></div>
+    <div class="am-legend">${Object.entries(ACG_COLORS).filter(([k]) => (state.outer || !OUTER.has(k)) && (state.nodes || !NODES.has(k))).map(([k, c]) => `<span><i style="background:${c}"></i>${g(k)} ${k}</span>`).join('')}<span class="am-key">— MC · - - IC · — rising · ··· setting · ● paran · ○ birthplace</span></div>
     <div class="am-best"></div>
     <div class="am-info"><div class="yv-note">Click the map or search a place. Scroll to zoom, drag to pan.</div></div>
-    <div class="yv-note">Astrocartography after Jim Lewis, read with Martin Davis (<i>Astrolocality Astrology</i>) and Gemini Brett. Lines are <i>in mundo</i>: where each natal planet (geocentric) and the Lot of Fortune were culminating (MC, solid), anticulminating (IC, dashed), rising (solid curve) or setting (dotted) at the birth moment. <b>Side</b>: west of a line the planet has not yet reached that angle — angular (MC 10th, IC 4th, rising 1st, setting 7th); east of it the planet has just passed it — cadent (9th, 3rd, 12th, 6th) (Davis p.43). <b>Orb</b> has no standard: Lewis used 300–700 miles; Davis calls it personal choice; Brett asks how angular the planet is in the relocated chart — so the relocated chart (Davis's original technique, Brett's "crown jewel") is shown beside the lines; its houses are <i>in zodiaco</i> (by ecliptic degree), which can differ from the line's side for a planet with latitude, the Moon especially. <b>Parans</b> (Rob Hand; Davis pp.36–38): two planets angular at once — one on the meridian while the other rises or sets, or both on the horizon. Davis finds the crossing itself strongest but holds that the whole latitude is affected (orb ±1°), so the parans on the chosen place's latitude are drawn across the map; <i>Paran latitudes</i> draws them all. Brett finds the lines themselves more reliable than distant paran latitudes.</div>
+    <div class="yv-note">Astrocartography after Jim Lewis, read with Martin Davis (<i>Astrolocality Astrology</i>) and Gemini Brett. Lines are <i>${state.zodiaco ? 'in zodiaco' : 'in mundo'}</i>: where each natal planet${state.zodiaco ? '\'s zodiac degree (its ecliptic longitude, latitude ignored)' : ' (geocentric)'} and the Lot of Fortune were culminating (MC, solid), anticulminating (IC, dashed), rising (solid curve) or setting (dotted) at the birth moment. Brett asks to check both: <i>in mundo</i> is where the planet physically rises (the "earthly" view), <i>in zodiaco</i> matches the relocated chart's angles exactly (the "spiritual" view); they differ by the planet's ecliptic latitude, most for the Moon, Venus and Pluto. The North Node and Lilith (mean) have no latitude, so their lines are the same either way. <b>Side</b>: west of a line the planet has not yet reached that angle — angular (MC 10th, IC 4th, rising 1st, setting 7th); east of it the planet has just passed it — cadent (9th, 3rd, 12th, 6th) (Davis p.43). <b>Orb</b> has no standard: Lewis used 300–700 miles; Davis calls it personal choice; Brett asks how angular the planet is in the relocated chart — so the relocated chart (Davis's original technique, Brett's "crown jewel") is shown beside the lines; its houses are <i>in zodiaco</i> (by ecliptic degree), which can differ from the line's side for a planet with latitude, the Moon especially. <b>Parans</b> (Rob Hand; Davis pp.36–38): two planets angular at once — one on the meridian while the other rises or sets, or both on the horizon. Davis finds the crossing itself strongest but holds that the whole latitude is affected (orb ±1°), so the parans on the chosen place's latitude are drawn across the map; <i>Paran latitudes</i> draws them all. Brett finds the lines themselves more reliable than distant paran latitudes.</div>
   </div>`;
 
   const svg = bodyEl.querySelector('.am-svg');
@@ -206,14 +212,15 @@ export async function openAstroMap(args) {
     const pr = parans.filter(x => Math.abs(x.lat - p.lat) <= 1).sort((a, b) => Math.abs(a.lat - p.lat) - Math.abs(b.lat - p.lat));
     bodyEl.querySelector('.am-paran-sel').innerHTML = state.parans ? pr.map(x => `<line class="am-paran-lat-sel" x1="0" x2="${W}" y1="${(85 - x.lat).toFixed(2)}" y2="${(85 - x.lat).toFixed(2)}" stroke="${ACG_COLORS[paranEnds(x)[0].key]}"><title>${paranPlain(x)} — latitude ${x.lat.toFixed(1)}°</title></line>`).join('') : '';
     const prRows = pr.map(x => `<tr><td>${paranText(x, g)}</td><td>${x.lat.toFixed(1)}°</td><td>${Math.round(Math.abs(((x.lon - p.lon + 540) % 360) - 180) * 111.32 * Math.cos(p.lat * Math.PI / 180))} km</td></tr>`).join('');
-    const r = relocatedChart(natalDate, p.lat, p.lon, fortuneElon, { outer: state.outer });
+    const r = relocatedChart(natalDate, p.lat, p.lon, fortuneElon, { outer: state.outer, nodes: state.nodes });
+    const hs = state.houses === 'placidus' && r.placidusCusps ? 'placidus' : 'regio', hsName = hs === 'placidus' ? 'Placidus' : 'Regiomontanus';
     const ns = (v, pos, neg) => `${Math.abs(v).toFixed(2)}°${v >= 0 ? pos : neg}`;
     info.innerHTML = `
       <div class="yv-row"><span>Place</span><span>${p.name ? `${escapeHtml(p.name)} · ` : ''}${ns(p.lat, 'N', 'S')} ${ns(p.lon, 'E', 'W')}</span></div>
       <div class="yv-row"><span>Score (${BEST_PLACE_FOCUS[state.focus].label.toLowerCase()})</span><span>${(() => { const sc = astroMapScore(map, weights, p.lat, p.lon, state.focus).score, all = rank(); return `${sc.toFixed(1)} — above ${all.filter(c => c.score < sc).length} of ${all.length} listed cities`; })()}</span></div>
       <div class="yv-row"><span>Relocated angles</span><span>ASC ${formatEclipticDegree(r.asc)} · MC ${formatEclipticDegree(r.mc)}</span></div>
-      <div class="yv-row"><span>Relocated houses</span><span>${r.planets.map(x => `<span title="Regiomontanus ${x.regio} · whole sign ${x.whole}">${g(x.key)} ${x.regio}${x.whole !== x.regio ? `<span class="am-ws">/${x.whole}</span>` : ''}</span>`).join(' · ')} <span class="am-ws">(Regiomontanus / whole sign where different)</span></span></div>
-      <table><thead><tr><th>Line within ${state.orbKm} km</th><th>Distance</th><th>Side</th><th>House (in mundo)</th></tr></thead><tbody>${rows || `<tr><td colspan="4">No line within the orb — Lewis: the nearest lines still act.</td></tr>`}</tbody></table>
+      <div class="yv-row"><span>Relocated houses</span><span>${r.planets.map(x => `<span title="Placidus ${x.placidus ?? '—'} · Regiomontanus ${x.regio} · whole sign ${x.whole}">${g(x.key)} ${x[hs]}${x.whole !== x[hs] ? `<span class="am-ws">/${x.whole}</span>` : ''}</span>`).join(' · ')} <span class="am-ws">(${hsName} / whole sign where different${state.houses === 'placidus' && !r.placidusCusps ? '; Placidus is undefined at this latitude' : ''})</span></span></div>
+      <table><thead><tr><th>Line within ${state.orbKm} km</th><th>Distance</th><th>Side</th><th>House (by side)</th></tr></thead><tbody>${rows || `<tr><td colspan="4">No line within the orb — Lewis: the nearest lines still act.</td></tr>`}</tbody></table>
       ${state.parans ? `<table><thead><tr><th>Paran within ±1° latitude</th><th>Latitude</th><th>Crossing</th></tr></thead><tbody>${prRows || '<tr><td colspan="3">None.</td></tr>'}</tbody></table>` : ''}`;
   }
 
@@ -265,6 +272,9 @@ export async function openAstroMap(args) {
   bodyEl.querySelector('.am-orb').addEventListener('input', e => { state.orbKm = +e.target.value; bodyEl.querySelector('.am-orb-val').textContent = `${state.orbKm} km`; render(); });
   bodyEl.querySelector('.am-paranlat-tg').addEventListener('change', e => { state.paranLat = e.target.checked; bodyEl.querySelector('.am-paran-lats').style.display = state.paranLat ? '' : 'none'; drawBadges(); });
   bodyEl.querySelector('.am-outer-tg').addEventListener('change', e => { state.outer = e.target.checked; openAstroMap(args); });
+  bodyEl.querySelector('.am-zod-tg').addEventListener('change', e => { state.zodiaco = e.target.checked; openAstroMap(args); });
+  bodyEl.querySelector('.am-nodes-tg').addEventListener('change', e => { state.nodes = e.target.checked; openAstroMap(args); });
+  bodyEl.querySelector('.am-houses').addEventListener('change', e => { state.houses = e.target.value; render(); });
   bodyEl.querySelector('.am-cities-tg').addEventListener('change', e => { state.cities = e.target.checked; drawBadges(); });
   bodyEl.querySelector('.am-parans-tg').addEventListener('change', e => { state.parans = e.target.checked; bodyEl.querySelector('.am-parans').style.display = state.parans ? '' : 'none'; render(); });
   initPlacePicker({
