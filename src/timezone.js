@@ -55,11 +55,12 @@ export function parseLocalInput(value, tz) {
   return zonedToDate(Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6] || 0), tz);
 }
 
-// A Date -> the datetime-local string for wall time in tz.
+// A Date -> the datetime-local string for wall time in tz, to the second
+// (the input has step="1": a minute shifts primary directions by ~3 months).
 export function formatLocalInput(date, tz) {
   const v = wallParts(tz, date.getTime());
   const pad = (n, w = 2) => String(n).padStart(w, '0');
-  return `${pad(v.year, 4)}-${pad(v.month)}-${pad(v.day)}T${pad(v.hour)}:${pad(v.minute)}`;
+  return `${pad(v.year, 4)}-${pad(v.month)}-${pad(v.day)}T${pad(v.hour)}:${pad(v.minute)}:${pad(v.second)}`;
 }
 
 export function formatClockInTz(date, tz) {
