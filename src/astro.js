@@ -2021,3 +2021,198 @@ export function computeNarayanaDasha(natalDate, latitude, longitude, maxYears = 
   };
   return { start, order, firstCycle: first, ctx, mahadashas: mds, subperiods: subs };
 }
+
+// ── Astrocartography (Jim Lewis; Martin Davis, Astrolocality Astrology) ──────
+// Lines are in mundo: where on Earth each natal body was on the meridian or the
+// horizon at the birth moment. Geocentric, apparent, of date. A body is on the
+// MC where the local sidereal time equals its right ascension, so the MC line
+// is the meridian at longitude RA − GAST and the IC line 180° from it; it rises
+// where LST = RA − H0 and sets where LST = RA + H0, H0 its semi-diurnal arc at
+// that latitude (cos H0 = −tan φ tan δ), so those lines curve with latitude and
+// stop where the body is circumpolar or never rises.
+export const ACG_ANGLES = ['MC', 'IC', 'ASC', 'DSC'];
+const norm180 = x => ((x % 360) + 540) % 360 - 180;
+
+// Geocentric apparent RA/Dec of date, degrees — no topocentric parallax, as in
+// the usual maps (the Moon's parallax would move its lines by up to ~1°).
+export function geocentricEquatorial(body, date) {
+  const v = Astronomy.RotateVector(Astronomy.Rotation_EQJ_EQD(date), Astronomy.GeoVector(body, date, true));
+  const eq = Astronomy.EquatorFromVector(v);
+  return { ra: eq.ra * 15, dec: eq.dec };
+}
+
+// The natal points mapped: the seven planets and the Lot of Fortune (an
+// ecliptic point, by its longitude on the ecliptic).
+// Uranus, Neptune and Pluto are mapped too (Lewis's and Davis's 40 lines),
+// though the rest of the app keeps to the seven.
+export const OUTER_PLANETS = [
+  { key: 'Uranus', body: Astronomy.Body.Uranus },
+  { key: 'Neptune', body: Astronomy.Body.Neptune },
+  { key: 'Pluto', body: Astronomy.Body.Pluto },
+];
+export function astroMapPoints(natalDate, fortuneElon, { outer = true } = {}) {
+  const pts = [...PLANETS, ...(outer ? OUTER_PLANETS : [])].map(p => ({ key: p.key, outer: OUTER_PLANETS.includes(p), ...geocentricEquatorial(p.body, natalDate) }));
+  if (fortuneElon != null) {
+    const f = eclipticPointToEquatorial(fortuneElon, 0, natalDate);
+    pts.push({ key: 'Fortune', ra: f.ra * 15, dec: f.dec });
+  }
+  return { gst: Astronomy.SiderealTime(natalDate) * 15, points: pts };
+}
+
+const semiArc = (latDeg, decDeg) => {
+  const c = -Math.tan(latDeg * Math.PI / 180) * Math.tan(decDeg * Math.PI / 180);
+  return Math.abs(c) <= 1 ? Math.acos(c) * 180 / Math.PI : null;
+};
+
+// Polylines [lon, lat] per body and angle, split where a curve wraps the
+// antimeridian or ends (circumpolar). MC/IC are straight meridians.
+export function astroMapLines({ gst, points }, maxLat = 85, step = 0.5) {
+  const out = [];
+  for (const p of points) {
+    const mcLon = norm180(p.ra - gst);
+    out.push({ key: p.key, angle: 'MC', segments: [[[mcLon, -maxLat], [mcLon, maxLat]]] });
+    out.push({ key: p.key, angle: 'IC', segments: [[[norm180(mcLon + 180), -maxLat], [norm180(mcLon + 180), maxLat]]] });
+    for (const [angle, sgn] of [['ASC', -1], ['DSC', 1]]) {
+      const segments = []; let seg = [];
+      for (let lat = -maxLat; lat <= maxLat + 1e-9; lat += step) {
+        const h0 = semiArc(lat, p.dec);
+        if (h0 == null) { if (seg.length > 1) segments.push(seg); seg = []; continue; }
+        const lon = norm180(p.ra + sgn * h0 - gst);
+        if (seg.length && Math.abs(lon - seg[seg.length - 1][0]) > 180) { if (seg.length > 1) segments.push(seg); seg = []; }
+        seg.push([lon, lat]);
+      }
+      if (seg.length > 1) segments.push(seg);
+      out.push({ key: p.key, angle, segments });
+    }
+  }
+  return out;
+}
+
+// Each line's east–west distance from a place, and which side of it the place
+// lies. West of a line the body has not yet reached the angle (Davis p.43:
+// angular — 10th, 4th, 1st, 7th); east of it the body has just passed it
+// (cadent — 9th, 3rd, 12th, 6th). km along the parallel; ACG orbs have no
+// standard (Lewis used 300–700 miles; Davis: "personal choice").
+export function astroMapDistances({ gst, points }, lat, lon) {
+  const lst = gst + lon, kmPerDeg = 111.32 * Math.cos(lat * Math.PI / 180), out = [];
+  const HOUSE = { MC: [10, 9], IC: [4, 3], ASC: [1, 12], DSC: [7, 6] };
+  for (const p of points) {
+    const ha = norm180(lst - p.ra), h0 = semiArc(lat, p.dec);
+    const targets = { MC: 0, IC: 180, ...(h0 != null ? { ASC: -h0, DSC: h0 } : {}) };
+    for (const [angle, t] of Object.entries(targets)) {
+      const dLon = norm180(ha - t); // > 0: the place is east of the line
+      out.push({ key: p.key, angle, dLon, km: Math.abs(dLon) * kmPerDeg, side: dLon > 0 ? 'east' : 'west', house: HOUSE[angle][dLon > 0 ? 1 : 0] });
+    }
+  }
+  return out.sort((a, b) => a.km - b.km);
+}
+
+// Parans (Rob Hand's term; Davis pp.36–38): where one body's meridian line
+// (MC/IC) crosses another's horizon line (ASC/DSC) — both angular at once. The
+// crossing is a point; its effect runs along that whole latitude (orb ±1°).
+export function astroMapParans({ gst, points }, maxLat = 80) {
+  const out = [];
+  for (const p of points) for (const [mAngle, mOff] of [['MC', 0], ['IC', 180]]) {
+    const lstM = p.ra + mOff;
+    for (const q of points) {
+      if (q === p) continue;
+      for (const [hAngle, sgn] of [['ASC', -1], ['DSC', 1]]) {
+        // q on the horizon at LST = RA_q ∓ H0, with H0 in [0°, 180°].
+        const h0 = ((sgn * (lstM - q.ra)) % 360 + 360) % 360;
+        if (h0 > 180) continue;
+        const tanD = Math.tan(q.dec * Math.PI / 180);
+        if (Math.abs(tanD) < 1e-9) continue;
+        const lat = Math.atan(-Math.cos(h0 * Math.PI / 180) / tanD) * 180 / Math.PI;
+        if (Math.abs(lat) > maxLat) continue;
+        out.push({ meridian: { key: p.key, angle: mAngle }, horizon: { key: q.key, angle: hAngle }, lat, lon: norm180(lstM - gst) });
+      }
+    }
+  }
+  // Horizon × horizon (Davis: "opened up to include all crossings on an ACG
+  // map"; Brett's co-rising / co-setting): latitudes where one body is on the
+  // horizon when the other is, found by bisection along latitude.
+  const lstH = (p, sgn, lat) => { const h0 = semiArc(lat, p.dec); return h0 == null ? null : p.ra + sgn * h0; };
+  for (let i = 0; i < points.length; i++) for (let j = i + 1; j < points.length; j++) {
+    for (const [aAngle, sa] of [['ASC', -1], ['DSC', 1]]) for (const [bAngle, sb] of [['ASC', -1], ['DSC', 1]]) {
+      const p = points[i], q = points[j];
+      const f = lat => { const a = lstH(p, sa, lat), b = lstH(q, sb, lat); return a == null || b == null ? null : norm180(a - b); };
+      let prevLat = -maxLat, prev = f(prevLat);
+      for (let lat = -maxLat + 0.5; lat <= maxLat + 1e-9; lat += 0.5) {
+        const cur = f(lat);
+        if (prev != null && cur != null && Math.sign(prev) !== Math.sign(cur) && Math.abs(prev - cur) < 90) {
+          let lo = prevLat, hi = lat, flo = prev;
+          for (let k = 0; k < 40; k++) { const mid = (lo + hi) / 2, fm = f(mid); if (Math.sign(fm) === Math.sign(flo)) { lo = mid; flo = fm; } else hi = mid; }
+          const la = (lo + hi) / 2;
+          out.push({ meridian: null, horizon: { key: p.key, angle: aAngle }, other: { key: q.key, angle: bAngle }, lat: la, lon: norm180(lstH(p, sa, la) - gst) });
+        }
+        prevLat = lat; prev = cur;
+      }
+    }
+  }
+  return out;
+}
+
+// The relocated chart (Davis's "original technique"; Brett's "crown jewel"):
+// the birth moment cast for another place. Angles, Regiomontanus and
+// whole-sign houses of each planet and of the natal Fortune.
+export function relocatedChart(natalDate, lat, lon, fortuneElon, { outer = true } = {}) {
+  const s = computeSkyState(natalDate, lat, lon);
+  const cusps = computeRegiomontanusHouses(natalDate, s.observer, { mc: s.mc, ic: s.ic, asc: s.asc, dsc: s.dsc });
+  const ascSign = Math.floor(s.asc.deg / 30);
+  const place = (key, elon) => ({ key, elon, regio: houseOf(elon, cusps), whole: ((Math.floor(elon / 30) - ascSign + 12) % 12) + 1 });
+  const planets = s.planets.map(p => place(p.key, p.elon));
+  if (outer) for (const p of OUTER_PLANETS) planets.push(place(p.key, eclipticOf(p.body, natalDate).elon));
+  if (fortuneElon != null) planets.push(place('Fortune', fortuneElon));
+  return { asc: s.asc.deg, mc: s.mc.deg, cusps, planets };
+}
+
+// ── Best places: a traditional score for each place on the map ───────────────
+// The app's own heuristic, not Lewis's, Davis's or Brett's (Brett: "look at
+// the chart"). Each body gets a weight from the natal chart, each line near a
+// place adds weight × closeness × angle × side:
+//   base: Jupiter, Venus +2.5; Sun, Moon, Fortune +1.5; Mercury +0.5;
+//         Mars, Saturn −1.5; Uranus, Neptune, Pluto −1.
+//   sect (Sun above the horizon = day): benefic of the sect (Jupiter by day,
+//         Venus by night) +0.5; malefic of the sect (Saturn by day, Mars by
+//         night) +0.5, i.e. milder; malefic contrary to the sect −1.
+//   dignity (by sign): domicile or exaltation +0.5, detriment or fall −0.5.
+//   closeness exp(−(km/350)²); angles ASC 1, MC 0.9, DSC 0.7, IC 0.6 (the
+//   traditional order of strength), a focus can stress one; west of a line
+//   (angular) ×1, east (cadent) ×0.6.
+const EXALT_SIGN = { Sun: 0, Moon: 1, Mercury: 5, Venus: 11, Mars: 9, Jupiter: 3, Saturn: 6 };
+export function astroMapWeights(natalDate, latitude, longitude) {
+  const s = computeSkyState(natalDate, latitude, longitude);
+  const isDay = s.planets.find(p => p.key === 'Sun').altitude > 0;
+  const base = { Jupiter: 2.5, Venus: 2.5, Sun: 1.5, Moon: 1.5, Fortune: 1.5, Mercury: 0.5, Mars: -1.5, Saturn: -1.5, Uranus: -1, Neptune: -1, Pluto: -1 };
+  const notes = {};
+  const w = { ...base };
+  const add = (k, x, why) => { w[k] += x; (notes[k] ??= []).push(why); };
+  add(isDay ? 'Jupiter' : 'Venus', 0.5, 'benefic of the sect');
+  add(isDay ? 'Saturn' : 'Mars', 0.5, 'malefic of the sect');
+  add(isDay ? 'Mars' : 'Saturn', -1, 'malefic contrary to the sect');
+  for (const p of s.planets) {
+    const sign = Math.floor(p.elon / 30), name = ZODIAC_SIGNS[sign].name;
+    if (SIGN_RULERS[sign] === p.key) add(p.key, 0.5, `in its domicile ${name}`);
+    else if (EXALT_SIGN[p.key] === sign) add(p.key, 0.5, `exalted in ${name}`);
+    else if (SIGN_RULERS[(sign + 6) % 12] === p.key) add(p.key, -0.5, `in detriment in ${name}`);
+    else if (EXALT_SIGN[p.key] === (sign + 6) % 12) add(p.key, -0.5, `in fall in ${name}`);
+  }
+  return { isDay, weights: w, notes };
+}
+export const BEST_PLACE_FOCUS = {
+  overall: { label: 'Overall', angle: { ASC: 1, MC: 0.9, DSC: 0.7, IC: 0.6 }, body: {} },
+  career: { label: 'Career & standing', angle: { ASC: 0.8, MC: 1.4, DSC: 0.5, IC: 0.3 }, body: { Sun: 1.3, Jupiter: 1.2, Mercury: 1.5 } },
+  love: { label: 'Love & partners', angle: { ASC: 0.9, MC: 0.5, DSC: 1.4, IC: 0.6 }, body: { Venus: 1.5, Moon: 1.3 } },
+  home: { label: 'Home & family', angle: { ASC: 0.7, MC: 0.4, DSC: 0.6, IC: 1.4 }, body: { Moon: 1.4, Venus: 1.2, Jupiter: 1.2 } },
+};
+export function astroMapScore(map, weights, lat, lon, focus = 'overall') {
+  const F = BEST_PLACE_FOCUS[focus] ?? BEST_PLACE_FOCUS.overall;
+  let score = 0; const lines = [];
+  for (const d of astroMapDistances(map, lat, lon)) {
+    const wt = weights[d.key]; if (wt == null) continue;
+    const f = Math.exp(-((d.km / 350) ** 2)) * F.angle[d.angle] * (d.side === 'west' ? 1 : 0.6) * wt * (wt > 0 ? (F.body[d.key] ?? 1) : 1);
+    if (Math.abs(f) > 0.15) lines.push({ ...d, contribution: f });
+    score += f;
+  }
+  return { score, lines };
+}

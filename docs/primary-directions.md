@@ -598,3 +598,72 @@ promissors. We allow it: an angle lies on the ecliptic (latitude 0), so its aspe
 circle is the ecliptic itself and its aspects are the ecliptic points ±60/90/120/180°
 from it (sinister/dexter as for planets). House cusps stay conjunction-only. No book
 example checks these rows; they follow the modern convention.
+
+## Astrocartography
+
+`🗺 Astrocartography` draws, on a world map, where each natal planet and the
+Lot of Fortune were on the four angles at the birth moment (Jim Lewis's
+astro*carto*graphy), read with Martin Davis, *Astrolocality Astrology*, and
+Gemini Brett's lectures.
+
+- **Lines are *in mundo*.** Geocentric apparent RA/Dec of date (no Moon
+  parallax, as in the usual maps). MC line: the meridian at longitude
+  RA − GAST; IC 180° away. Rising / setting: LST = RA ∓ H0 with
+  cos H0 = −tan φ tan δ, so these curve with latitude and stop where the body
+  is circumpolar. Fortune is mapped from its ecliptic longitude (latitude 0).
+- **Side and house.** West of a line the body has not yet reached the angle:
+  angular (MC 10th, IC 4th, rising 1st, setting 7th). East of it the body has
+  just passed: cadent (9th, 3rd, 12th, 6th) — Davis p.43, Brett's "angular
+  west, cadent east".
+- **Uranus, Neptune and Pluto** are on by default (toggle ♅ ♆ ♇), as in
+  Lewis's and Davis's standard 40 lines; Lewis also accepted Chiron and Node
+  lines. None of the sources drops them. The cautions are about reading them:
+  in *From Here to There* the same person thrives on one outer-planet line and
+  fails on another, depending on that planet's condition in the nativity, and
+  Donna Cunningham warns that moving onto one "it becomes harder not to crash
+  and burn". Brett, after his own Pluto setting line, adds "you are you". The
+  rest of the app keeps to the seven.
+- **Orb** is a slider (100–1200 km, default 500). There is no standard: Lewis
+  used 300–700 miles and said the nearest lines act wherever you are; Davis
+  quotes Currey, "personal choice"; Brett judges it by how angular the planet
+  is in the relocated chart.
+- **Relocated chart** for the chosen place (Davis's original technique;
+  Brett's "crown jewel"): angles, and each planet's Regiomontanus and
+  whole-sign house. These are *in zodiaco*, by ecliptic degree, so for a planet
+  with ecliptic latitude (the Moon above all) the house can differ from the
+  line's side.
+- **Parans** (Rob Hand; Davis pp.36–38): two bodies angular at once — one on
+  the MC or IC while the other rises or sets, or both on the horizon (Davis:
+  usage "opened up to include all crossings"; Brett's co-rising/co-setting;
+  found by bisection along latitude). Dots mark the crossings. Davis finds the
+  crossing itself strongest but holds the whole latitude affected, ±1°: the
+  parans within that band of the chosen place are drawn as latitude lines
+  across the map, and *Paran latitudes* draws all of them. Brett is cooler:
+  in his experience the lines themselves give "more of a relevant conscious
+  experience" than paran places.
+- **Glyph badges** in the frame mark where each line leaves the visible map
+  (top/bottom/sides), and the planet pair at both ends of each paran latitude
+  drawn, as on Astro Gold's maps. They follow zoom and pan.
+
+- **Best places** ranks about 280 world cities (`src/world-cities.js`) by a
+  score that is the app's own traditional heuristic, not the authors' (Brett:
+  "look at the chart"). Each body gets a weight from the nativity — base
+  Jupiter, Venus +2.5; Sun, Moon, Fortune +1.5; Mercury +0.5; Mars, Saturn
+  −1.5; Uranus, Neptune, Pluto −1 — adjusted for sect (benefic of the sect
+  +0.5, malefic of the sect +0.5, malefic contrary to the sect −1) and sign
+  dignity (domicile or exaltation +0.5, detriment or fall −0.5). Each line
+  adds weight × exp(−(km/350)²) × angle (ASC 1, MC 0.9, DSC 0.7, IC 0.6) ×
+  side (west 1, east 0.6). Focus *Career*, *Love* or *Home* stresses the MC,
+  DSC or IC and the matching planets. The twelve best are numbered on the map;
+  click a row to go there. Far north, where lines crowd together, many lines
+  fall within reach, so scores there swing both ways.
+
+Not yet: Local Space lines (azimuths from the birthplace), cyclocartography
+(transits and directions on the map), a topocentric Moon, relocated solar
+returns. `scripts/verify-directions.mjs` checks the definitions: on each line
+the body is at that angle (geometric altitude 0 on the correct horizon, RA =
+RAMC on the meridian), at each paran both bodies are angular, and a place just
+west of a rising line still has the body below the horizon.
+
+Map outline: Natural Earth 1:110m (public domain) via `world-atlas`, loaded
+only when the panel opens.

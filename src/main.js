@@ -25,6 +25,7 @@ import {
 import { renderChart2D } from './chart2d.js';
 import { formatLocalInput, parseLocalInput, formatClockInTz, formatDateInTz, offsetLabel, isValidTz, tzOffsetMs } from './timezone.js';
 import { initPlacePicker, fetchTimeZone } from './place-picker.js';
+import { openAstroMap } from './astromap.js';
 import { updateTextSprite } from './labels.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -2015,7 +2016,7 @@ function refreshActiveConstructionAtRotation(fakeDate, liveState) {
 // milliseconds, but no reason to pay that on every input change.
 
 const TABLE_POINT_KEYS = [...PLANETS.map(p => p.key), ...ANGLE_KEYS];
-const PLANET_GLYPHS = { Sun: '☉', Moon: '☽', Mercury: '☿', Venus: '♀', Mars: '♂', Jupiter: '♃', Saturn: '♄', Fortune: '⊗', Rahu: '☊', Ketu: '☋' };
+const PLANET_GLYPHS = { Sun: '☉', Moon: '☽', Mercury: '☿', Venus: '♀', Mars: '♂', Jupiter: '♃', Saturn: '♄', Uranus: '♅', Neptune: '♆', Pluto: '♇', Fortune: '⊗', Rahu: '☊', Ketu: '☋' };
 // Nothing past this age is listed: beyond a human lifespan.
 const MAX_DIRECTION_AGE = 101;
 const CLOSEST_EACH_SIDE = 12; // "closest" view: this many rows before and after today
@@ -2755,6 +2756,11 @@ document.getElementById('narayana-btn').addEventListener('click', () => { nd_.md
 document.getElementById('vedic-keydates-btn').addEventListener('click', () => openVedicKeyDates(new Date()));
 document.getElementById('dasha-toggle-btn').addEventListener('click', () => { vd.md = vd.ad = null; openDasha(); });
 
+document.getElementById('astromap-btn').addEventListener('click', () => {
+  if (!lastState?.asc || !natalDate) return;
+  openAstroMap({ panel: yearPanel, titleEl: yearTitleEl, bodyEl: yearBodyEl, natalDate,
+    natalLat: natalObserver.latitude, natalLon: natalObserver.longitude, fortuneElon: lastState.fortune?.deg, glyph: pointLabel });
+});
 document.getElementById('year-close-btn').addEventListener('click', () => { yearPanel.hidden = true; });
 
 document.getElementById('year-open-btn').addEventListener('click', () => {

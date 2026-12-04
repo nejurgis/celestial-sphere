@@ -320,5 +320,42 @@ for (const chart of DATASET) {
   console.log(`\nYear view: Sun at return off ${sunErr.toFixed(5)}°, Moon at return off ${moonErr.toFixed(5)}°, profection ${signOk ? 'ok' : 'WRONG'}, target inside solar year ${spanOk ? 'ok' : 'WRONG'}  ${ok ? 'ok' : 'FAIL'}`);
 }
 
+// ── Astrocartography self-check ──────────────────────────────────────────────
+// By definition: at a point on a body's rising (setting) line the body is on
+// the eastern (western) horizon, on its MC line it culminates; at a paran both
+// bodies are angular at once. Geometric altitude, geocentric RA/Dec.
+{
+  const Astronomy = await import('astronomy-engine');
+  const natal = new Date(Date.UTC(1976, 10, 29, 9, 16)), s = A.computeSkyState(natal, 55.75, 37.62);
+  const m = A.astroMapPoints(natal, s.fortune.deg);
+  const hz = (p, lat, lon) => Astronomy.Horizon(natal, new Astronomy.Observer(lat, lon, 0), p.ra / 15, p.dec, null);
+  let err = 0, sides = true;
+  for (const lat of [-40, 0, 35, 52]) {
+    for (const d of A.astroMapDistances(m, lat, 10)) {
+      const p = m.points.find(x => x.key === d.key), h = hz(p, lat, 10 - d.dLon);
+      if (d.angle === 'ASC' || d.angle === 'DSC') { err = Math.max(err, Math.abs(h.altitude)); if ((h.azimuth < 180) !== (d.angle === 'ASC')) sides = false; }
+      else { const want = d.angle === 'MC' ? 0 : 180; err = Math.max(err, Math.abs(((((A.computeSkyState(natal, lat, 10 - d.dLon).mc.ra * 15 + (d.angle === 'IC' ? 180 : 0)) - p.ra) % 360) + 540) % 360 - 180)); void want; }
+      // At the place itself: west of a rising line the body is still below the
+      // horizon, east of it already above; the reverse for a setting line.
+      if ((d.angle === 'ASC' || d.angle === 'DSC') && Math.abs(d.dLon) > 1 && Math.abs(d.dLon) < 20) {
+        const up = hz(p, lat, 10).altitude > 0;
+        if (up !== ((d.angle === 'ASC') === (d.side === 'east'))) sides = false;
+      }
+      // West of a line: not yet at the angle → the angular house.
+      if ([1, 4, 7, 10].includes(d.house) !== (d.side === 'west')) sides = false;
+    }
+  }
+  for (const x of A.astroMapParans(m)) {
+    for (const end of [x.horizon, x.other].filter(Boolean)) {
+      const hp = m.points.find(p => p.key === end.key), h = hz(hp, x.lat, x.lon);
+      err = Math.max(err, Math.abs(h.altitude));
+      if ((h.azimuth < 180) !== (end.angle === 'ASC')) sides = false;
+    }
+  }
+  const ok = err < 0.01 && sides;
+  if (!ok) worst = Infinity;
+  console.log(`\nAstrocartography: worst angle error on lines and parans ${err.toFixed(4)}°, sides/houses ${sides ? 'ok' : 'WRONG'}  ${ok ? 'ok' : 'FAIL'}`);
+}
+
 console.log(`\nworst deviation (excluding known misses): ${worst} month(s) (tolerance ${TOLERANCE_MONTHS})`);
 process.exit(worst > TOLERANCE_MONTHS ? 1 : 0);

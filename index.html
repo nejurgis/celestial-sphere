@@ -322,6 +322,48 @@
         padding: 12px 16px; width: min(560px, 92vw); max-height: 82vh; overflow: auto;
       }
       #year-panel[hidden] { display: none; }
+      #year-panel:has(.am-root) { width: min(980px, 96vw); }
+      .am-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 6px; }
+      .am-place-wrap { position: relative; flex: 1 1 200px; }
+      .am-place-input { width: 100%; box-sizing: border-box; }
+      .am-place-list { position: absolute; z-index: 5; left: 0; right: 0; top: 100%; margin: 2px 0 0; padding: 4px; list-style: none; background: #fff; border: 1px solid #ddd; border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,0.12); max-height: 240px; overflow: auto; }
+      .am-place-list[hidden] { display: none; }
+      .am-place-list li { padding: 6px 8px; cursor: pointer; border-radius: 5px; display: flex; flex-direction: column; gap: 1px; }
+      .am-place-list li:hover { background: #eef3fa; }
+      .am-place-list .pl-primary { font-size: 0.85rem; color: #222; }
+      .am-place-list .pl-secondary { font-size: 0.7rem; color: #888; }
+      .am-place-list li.pl-credit { cursor: default; font-size: 0.65rem; color: #aaa; }
+      .am-frame { position: relative; padding: 20px 22px; }
+      .am-badges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+      .am-badge { pointer-events: auto; }
+      .am-city circle { fill: #fff; stroke: #333; stroke-width: 0.9px; }
+      .am-city text { font-size: 9.5px; dominant-baseline: central; fill: #2b2b2b; paint-order: stroke; stroke: rgba(255,255,255,0.75); stroke-width: 2.5px; stroke-linejoin: round; }
+      .am-city.r1 text { font-weight: 600; }
+      .am-badge circle { fill: #fff; stroke-width: 1.2px; }
+      .am-badge text { font-size: 10px; text-anchor: middle; dominant-baseline: central; font-weight: 600; }
+      .am-svg { width: 100%; height: auto; display: block; border-radius: 8px; border: 1px solid #e3e3e3; cursor: crosshair; touch-action: none; user-select: none; --z: 1; }
+      .am-sea { fill: #d9f6fa; }
+      .am-land { fill: #fbe6b3; stroke: #d8bf84; stroke-width: 0.6px; vector-effect: non-scaling-stroke; }
+      .am-grid line { stroke: #b8e0e8; stroke-width: 0.5px; vector-effect: non-scaling-stroke; }
+      .am-line { fill: none; stroke-width: 1.3px; vector-effect: non-scaling-stroke; opacity: 0.85; }
+      .am-line.am-near { stroke-width: 3px; opacity: 1; }
+      .am-label { font-size: calc(3.4px / var(--z)); font-weight: 600; pointer-events: none; }
+      .am-paran-lats line { stroke-width: 0.6px; vector-effect: non-scaling-stroke; opacity: 0.35; stroke-dasharray: 1 3; }
+      .am-paran-lat-sel { stroke-width: 1.6px; vector-effect: non-scaling-stroke; opacity: 0.9; stroke-dasharray: 6 3; }
+      .am-paran { r: calc(0.9px / var(--z)); fill: #555; opacity: 0.55; }
+      .am-natal { r: calc(1.3px / var(--z)); fill: none; stroke: #111; stroke-width: 1.2px; vector-effect: non-scaling-stroke; }
+      .am-place { r: calc(1.5px / var(--z)); fill: #111; stroke: #fff; stroke-width: 1px; vector-effect: non-scaling-stroke; }
+      .am-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 0.75rem; color: #555; margin: 6px 0; }
+      .am-legend i { display: inline-block; width: 10px; height: 3px; margin-right: 4px; vertical-align: middle; }
+      .am-legend .am-key { color: #888; }
+      .am-ws { color: #999; }
+      .am-best { margin: 8px 0; }
+      .am-best-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+      .am-best-head .am-ws { font-size: 0.75rem; }
+      .am-best-row { cursor: pointer; }
+      .am-best-row:hover td { background: #eef3fa; }
+      .am-best-mark circle { r: calc(2.2px / var(--z)); fill: #f5c542; stroke: #8a6d00; stroke-width: 0.8px; vector-effect: non-scaling-stroke; }
+      .am-best-mark text { font-size: calc(2.6px / var(--z)); text-anchor: middle; dominant-baseline: central; font-weight: 700; fill: #3d2f00; pointer-events: none; }
       #year-panel .tour-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
       #year-panel #year-title { font-size: 0.95rem; }
       #year-body { font-size: 0.83rem; line-height: 1.5; color: #333; margin-top: 8px; }
@@ -507,6 +549,7 @@
         <button id="dasha-toggle-btn" type="button" class="primary-directions-only" title="Vimshottari dasha from the Moon's nakshatra (sidereal, Traditional Lahiri), matched to vedic-horo.com's defaults">☸ Vimshottari dasha</button>
         <button id="narayana-btn" type="button" class="primary-directions-only" title="Narayana dasha (Sanjay Rath): sign-based periods from the stronger of the Lagna and the 7th, matched to vedic-horo.com">♒︎ Narayana dasha</button>
         <button id="vedic-keydates-btn" type="button" class="primary-directions-only" title="A simple Vedic chain after Sanjay Rath for one sidereal year: Sudarshana year, progressed Jupiter and Saturn, the Sun in the trines of the Arudha Lagna, Vimshottari sub-periods">🪷 Vedic key dates</button>
+        <button id="astromap-btn" type="button" title="Astrocartography: where on Earth each natal planet and the Lot of Fortune were on the MC, IC, Ascendant or Descendant at birth; parans; the relocated chart for any place">🗺 Astrocartography</button>
         <button id="chart2d-toggle-btn" type="button" title="Traditional 2D chart wheel">◐ 2D chart</button>
       </div>
 
